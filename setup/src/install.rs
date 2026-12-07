@@ -877,10 +877,14 @@ fn shortcuts(plan: &Plan, rep: &Reporter) -> bool {
             let _ = std::fs::remove_file(&lnk);
         }
     }
-    // a per-user desktop shortcut from an earlier version would be a duplicate
-    if let Some(d) = shell::desktop_dir() {
-        let _ = std::fs::remove_file(d.join(LNK_NAME));
+    // per-user shortcuts from earlier versions would be duplicates (and can carry the old icon)
+    for place in [shell::desktop_dir(), shell::programs_dir()].into_iter().flatten() {
+        let _ = std::fs::remove_file(place.join(LNK_NAME));
     }
+    // Windows caches shortcut icons by path, so the Start menu and taskbar can keep showing an
+    // earlier version's logo. Ask Explorer to drop its cached icons.
+    shell::run_hidden("ie4uinit.exe", &["-show"]);
+    shell::run_hidden("ie4uinit.exe", &["-ClearIconCache"]);
     made
 }
 
