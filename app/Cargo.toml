@@ -1,0 +1,68 @@
+[package]
+name = "flashbackup"
+version.workspace = true
+edition.workspace = true
+description = "Flash Backup – backups, syncs and disk tools for Windows"
+publish = false
+
+[[bin]]
+name = "FlashBackup"
+path = "src/main.rs"
+
+[dependencies]
+eframe = { version = "0.29", default-features = false, features = ["default_fonts", "glow", "accesskit"] }
+egui = "0.29"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "bmp", "webp"] }
+rfd = "0.15"
+tray-icon = "0.19"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+chrono = { version = "0.4", features = ["serde", "clock"] }
+zip = { version = "2.2", default-features = false, features = ["aes-crypto", "deflate", "chrono"] }
+flate2 = "1"
+crc32fast = "1"
+sha2 = "0.10"
+hex = "0.4"
+base64 = "0.22"
+rand = "0.8"
+uuid = { version = "1", features = ["v4"] }
+notify = "6"
+ureq = { version = "2", features = ["json"] }
+tiny_http = "0.12"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "0.26"
+lettre = { version = "0.11", default-features = false, features = ["smtp-transport", "builder", "rustls-tls", "hostname"] }
+windows-service = "0.7"
+winreg = "0.52"
+semver = "1"
+glob = "0.3"
+rusqlite = { version = "0.32", features = ["bundled"] }
+
+[dependencies.windows-sys]
+version = "0.59"
+features = [
+  "Win32_Foundation",
+  "Win32_Security",
+  "Win32_Security_Cryptography",
+  "Win32_Storage_FileSystem",
+  "Win32_System_IO",
+  "Win32_System_Ioctl",
+  "Win32_System_Power",
+  "Win32_System_Threading",
+  "Win32_System_SystemInformation",
+  "Win32_System_SystemServices",
+  "Win32_System_Memory",
+  "Win32_System_Console",
+  "Win32_System_Shutdown",
+  "Win32_System_RemoteDesktop",
+  "Win32_NetworkManagement_WNet",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_UI_Input_KeyboardAndMouse",
+  "Win32_UI_Shell",
+  "Win32_UI_HiDpi",
+  "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
+]
+
+[build-dependencies]
+winresource = "0.1"

@@ -1,0 +1,19 @@
+# Flash Backup: the app (FlashBackup.exe) and its installer (FlashBackupSetup.exe).
+[workspace]
+members = ["app", "setup"]
+resolver = "2"
+
+[workspace.package]
+version = "1.0.0"
+edition = "2021"
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 4
+strip = true
+panic = "unwind"
+
+# Compression and hashing are slow without optimisation, even in debug builds.
+[profile.dev.package."*"]
+opt-level = 2

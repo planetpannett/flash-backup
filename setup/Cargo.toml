@@ -1,0 +1,22 @@
+[package]
+name = "flashbackup-setup"
+version.workspace = true
+edition.workspace = true
+description = "Flash Backup Setup – installs, updates and uninstalls Flash Backup"
+publish = false
+
+# The install wizard. build-setup.ps1 packs the published Flash Backup files into it.
+[[bin]]
+name = "FlashBackupSetup"
+path = "src/main.rs"
+
+[dependencies]
+eframe = "0.29"
+egui = "0.29"
+image = { version = "0.25", default-features = false, features = ["png"] }
+rfd = "0.15"
+winreg = "0.52"
+flate2 = "1"
+
+[build-dependencies]
+winresource = "0.1"
