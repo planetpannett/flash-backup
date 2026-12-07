@@ -342,7 +342,8 @@ pub fn row(ui: &mut Ui, glyph: Option<(char, Color32)>, title: &str, sub: &str, 
     let id = ui.next_auto_id().with("row_bg");
     let last: Option<egui::Rect> = ui.data(|d| d.get_temp(id));
     let bg = last.map(|r| ui.interact(r, id, Sense::click()));
-    if bg.as_ref().map(|b| b.hovered()).unwrap_or(false) {
+    // Settings rows (no icon) aren't clickable as a whole, so they don't light up.
+    if glyph.is_some() && bg.as_ref().map(|b| b.hovered()).unwrap_or(false) {
         if let Some(r) = last {
             ui.painter().rect_filled(r, Rounding::ZERO, CARD_HOVER);
         }
