@@ -147,22 +147,25 @@ impl ToolsPage {
                                     }
                                 }
                             });
-                            ui.vertical(|ui| {
-                                ui.spacing_mut().item_spacing.y = 1.0;
-                                ui.label(RichText::new(&i.name).font(font(13.5)).color(if i.available { TEXT } else { FAINT }));
-                                let mut sub = i.description.clone();
-                                if let Some(n) = &i.note {
-                                    sub = format!("{sub} {n}");
-                                }
-                                ui.add(egui::Label::new(RichText::new(sub).font(font(11.5)).color(MUTED)).wrap());
-                                if let Some(w) = &i.warning {
-                                    ui.label(RichText::new(w).font(font(11.5)).color(WARN));
-                                }
-                            });
+                            // Size on the right first, so the description wraps in what's left.
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if i.bytes > 0 || i.files > 0 {
-                                    ui.label(RichText::new(fmt_bytes(i.bytes)).font(bold(12.5)).color(TEXT_SOFT));
-                                }
+                                ui.allocate_ui_with_layout(egui::vec2(80.0, 20.0), Layout::right_to_left(Align::Center), |ui| {
+                                    if i.bytes > 0 || i.files > 0 {
+                                        ui.label(RichText::new(fmt_bytes(i.bytes)).font(bold(12.5)).color(TEXT_SOFT));
+                                    }
+                                });
+                                ui.with_layout(Layout::top_down(Align::Min), |ui| {
+                                    ui.spacing_mut().item_spacing.y = 1.0;
+                                    ui.label(RichText::new(&i.name).font(font(13.5)).color(if i.available { TEXT } else { FAINT }));
+                                    let mut sub = i.description.clone();
+                                    if let Some(n) = &i.note {
+                                        sub = format!("{sub} {n}");
+                                    }
+                                    ui.add(egui::Label::new(RichText::new(sub).font(font(11.5)).color(MUTED)).wrap());
+                                    if let Some(w) = &i.warning {
+                                        ui.label(RichText::new(w).font(font(11.5)).color(WARN));
+                                    }
+                                });
                             });
                         });
                     });

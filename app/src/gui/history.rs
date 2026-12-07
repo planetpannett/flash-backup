@@ -154,7 +154,7 @@ impl HistoryPage {
                         ui.label(RichText::new(icon::LOCK.to_string()).font(icon_font(13.0)).color(MUTED)).on_hover_text("Encrypted");
                     }
                 });
-                if resp.interact(egui::Sense::click()).clicked() {
+                if resp.clicked() {
                     self.open = if open { None } else { Some(r.id.clone()) };
                 }
                 if open {

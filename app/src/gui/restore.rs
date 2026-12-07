@@ -191,7 +191,7 @@ impl RestorePage {
                         badge(ui, &b.backup_type, if b.backup_type == "Full" { OK } else { MUTED });
                     }
                 });
-                if resp.interact(egui::Sense::click()).clicked() {
+                if resp.clicked() {
                     self.select_backup(&b.id);
                 }
             }

@@ -334,7 +334,19 @@ pub fn row_line(ui: &mut Ui) {
 }
 
 /// A row in a card: icon, title and subtitle on the left; `right` draws controls on the right.
+///
+/// The returned response senses clicks on the whole row. It is registered *before* the row's
+/// own buttons (using last frame's size), so those buttons stay clickable on top of it.
+/// Use `.clicked()` / `.double_clicked()` on it directly — never `.interact()` again.
 pub fn row(ui: &mut Ui, glyph: Option<(char, Color32)>, title: &str, sub: &str, right: impl FnOnce(&mut Ui)) -> Response {
+    let id = ui.next_auto_id().with("row_bg");
+    let last: Option<egui::Rect> = ui.data(|d| d.get_temp(id));
+    let bg = last.map(|r| ui.interact(r, id, Sense::click()));
+    if bg.as_ref().map(|b| b.hovered()).unwrap_or(false) {
+        if let Some(r) = last {
+            ui.painter().rect_filled(r, Rounding::ZERO, CARD_HOVER);
+        }
+    }
     let inner = egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 11.0)).show(ui, |ui| {
         ui.set_width(ui.available_width());
         ui.horizontal(|ui| {
@@ -356,7 +368,12 @@ pub fn row(ui: &mut Ui, glyph: Option<(char, Color32)>, title: &str, sub: &str, 
             });
         });
     });
-    inner.response
+    let rect = inner.response.rect;
+    ui.data_mut(|d| d.insert_temp(id, rect));
+    if last != Some(rect) {
+        ui.ctx().request_repaint();
+    }
+    bg.unwrap_or(inner.response)
 }
 
 /// A thin progress bar; `fraction` < 0 shows a moving stripe.

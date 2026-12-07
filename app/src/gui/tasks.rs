@@ -80,7 +80,8 @@ impl TasksPage {
                             job.enabled = on;
                             env.call("jobs.save", serde_json::to_value(&job).unwrap_or(Value::Null), if on { "Turned on." } else { "Turned off." });
                         }
-                        ui.vertical(|ui| {
+                        // A fixed-width column, so the task's name keeps the rest of the row.
+                        ui.allocate_ui_with_layout(egui::vec2(120.0, 34.0), egui::Layout::top_down(egui::Align::Max), |ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
                             ui.label(RichText::new(&when).font(font(11.5)).color(st.map(status_color).unwrap_or(MUTED)));
                             if let Some(s) = st {
@@ -88,7 +89,7 @@ impl TasksPage {
                             }
                         });
                     });
-                    if resp.interact(egui::Sense::click()).double_clicked() {
+                    if resp.double_clicked() {
                         env.fx.push(Effect::Edit((*j).clone(), false));
                     }
                 }

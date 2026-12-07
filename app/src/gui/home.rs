@@ -208,7 +208,7 @@ impl HomePage {
                             ui.label(RichText::new(&when).font(font(11.5)).color(st.map(status_color).unwrap_or(MUTED)));
                         }
                     });
-                    if resp.interact(egui::Sense::click()).double_clicked() {
+                    if resp.double_clicked() {
                         env.fx.push(Effect::Edit((*j).clone(), false));
                     }
                 }
