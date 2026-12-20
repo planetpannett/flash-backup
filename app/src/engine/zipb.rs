@@ -824,7 +824,6 @@ fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: O
     }
     record.message = msg;
     drop(snaps);
-    super::retention::apply(job, &job_dir, &safe, &ctx.history, false);
     Ok(())
 }
 

@@ -55,10 +55,14 @@ pub fn next_slot(job: &BackupJob, now: DateTime<Local>, last_success: Option<Dat
     }
 }
 
+/// A failing scheduled task is tried this many times in a row, then waits for its next time.
+pub const MAX_TRIES: usize = 3;
+
 pub fn is_due(
     job: &BackupJob,
     last_success: Option<DateTime<Local>>,
     last_attempt: Option<&BackupRecord>,
+    failures_in_a_row: usize,
     now: DateTime<Local>,
     engine_start: DateTime<Local>,
 ) -> bool {
@@ -72,6 +76,16 @@ pub fn is_due(
     if let Some(a) = last_attempt.filter(|a| !a.is_success() && a.status != RunStatus::Partial) {
         if a.status == RunStatus::Cancelled {
             // A run the user cancelled waits for the next scheduled time.
+            if job.schedule == ScheduleKind::EveryHours {
+                if now - a.started < Duration::hours(job.every_hours.max(1) as i64) {
+                    return false;
+                }
+            } else if previous_slot(job, now).map(|p| a.started >= p).unwrap_or(false) {
+                return false;
+            }
+        } else if failures_in_a_row >= MAX_TRIES {
+            // Failed several times in a row: stop retrying until the next scheduled time,
+            // rather than trying (and filling the disk) every half hour.
             if job.schedule == ScheduleKind::EveryHours {
                 if now - a.started < Duration::hours(job.every_hours.max(1) as i64) {
                     return false;

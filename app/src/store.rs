@@ -200,6 +200,17 @@ impl HistoryStore {
         (ok, last)
     }
 
+    /// How many of a task's latest runs failed one after another (newest first).
+    pub fn failures_in_a_row(&self, job_id: &str) -> usize {
+        self.items
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|r| matches!(r.kind, RunKind::Backup | RunKind::Sync) && r.job_id == job_id && r.status != RunStatus::Running)
+            .take_while(|r| r.status == RunStatus::Failed)
+            .count()
+    }
+
     /// Backups of a task that are still on disk, newest first.
     pub fn backups_of(&self, job_id: &str) -> Vec<BackupRecord> {
         self.items

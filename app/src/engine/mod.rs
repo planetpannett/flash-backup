@@ -16,6 +16,7 @@ pub mod vss;
 pub mod zipb;
 
 use std::collections::{HashMap, VecDeque};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -421,6 +422,16 @@ impl Engine {
             if job.verify_after && !record.output.is_empty() && matches!(record.status, RunStatus::Running | RunStatus::Succeeded | RunStatus::CompletedWithWarnings) {
                 self.verify_after(job, record, ctx)?;
             }
+            // Old backups are only cleared away once the new one is known to be good, so a
+            // failed or damaged backup can never cost you the ones that worked.
+            if job.kind.has_retention()
+                && !record.output.is_empty()
+                && matches!(record.status, RunStatus::Succeeded | RunStatus::CompletedWithWarnings | RunStatus::Partial)
+            {
+                let safe = safe_file_name(&job.name);
+                let dir = Path::new(&full_path(&job.destination)).join(&safe);
+                retention::apply(job, &dir, &safe, &self.history, job.kind.is_image());
+            }
             Ok(())
         })();
         if let Some(dest) = &share {
@@ -443,7 +454,14 @@ impl Engine {
         let mut check = BackupRecord { kind: RunKind::Verify, ..Default::default() };
         if job.kind.is_zip() {
             let pw = zipb::password_for(job)?;
-            zipb::verify(record, &mut check, pw.as_deref(), ctx)?;
+            // A zip that can't even be opened is a failed check, not a crash of the run.
+            if let Err(e) = zipb::verify(record, &mut check, pw.as_deref(), ctx) {
+                if e.cancelled {
+                    return Err(e);
+                }
+                check.status = RunStatus::Failed;
+                check.message = e.message;
+            }
         } else {
             self.history.update(record);
             disk::image::verify(record, &mut check, ctx)?;
@@ -451,6 +469,14 @@ impl Engine {
         if check.status == RunStatus::Failed {
             record.status = RunStatus::Failed;
             record.message = format!("{} The check afterwards found a problem: {}", record.message, check.message).trim().to_string();
+            if job.kind.is_zip() && !check.message.contains("older backup") {
+                // A damaged zip can't be trusted, and a full one can be very big: remove it.
+                if std::fs::remove_file(&record.output).is_ok() {
+                    crate::log::warn(&format!("Deleted the damaged backup {}", record.output));
+                    record.removed = true;
+                    record.message.push_str(" The damaged zip was deleted; your earlier backups were kept.");
+                }
+            }
         } else {
             record.message = format!("{} Checked afterwards: no damage found.", record.message).trim().to_string();
         }
@@ -586,7 +612,7 @@ impl Engine {
                 let _ = self.start_job(&job.id, false, false, false);
                 continue;
             }
-            if schedule::is_due(job, last_ok, last.as_ref(), now, self.started) {
+            if schedule::is_due(job, last_ok, last.as_ref(), self.history.failures_in_a_row(&job.id), now, self.started) {
                 crate::log::info(&format!("Scheduled task '{}' is due.", job.name));
                 let _ = self.start_job(&job.id, false, false, false);
             }

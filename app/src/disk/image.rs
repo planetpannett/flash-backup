@@ -384,7 +384,6 @@ pub fn backup(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx) -> Res<(
         if w > 0 { format!(", {} warning(s) (see log)", group(w as i64)) } else { String::new() }
     );
     record.status = if w > 0 { RunStatus::CompletedWithWarnings } else { RunStatus::Succeeded };
-    crate::engine::retention::apply(job, &job_dir, &safe, &ctx.history, true);
     Ok(())
 }
 
