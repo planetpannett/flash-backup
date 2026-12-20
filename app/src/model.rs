@@ -501,6 +501,7 @@ impl Default for BackupJob {
             run_when_drive_plugged: false,
             min_hours_between_drive_runs: 12,
             verify_after: false,
+            verify_full: false,
             low_priority: false,
             run_before: String::new(),
             run_after: String::new(),
