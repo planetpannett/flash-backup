@@ -4,15 +4,30 @@ Backup, sync, clone and restore for Windows. It sits in the system tray and star
 
 Version 1.0 is a complete rewrite in Rust: one small program (`FlashBackup.exe`) is the app, the tray icon, the background service and the command line. It reads the tasks, history and backups of every earlier version (2.x and Vaultline), and its setup replaces them.
 
-![Flash Backup logo](assets/flashbackup.png)
+<p align="center"><img src="assets/flashbackup-256.png" width="128" alt="Flash Backup logo"></p>
 
-![Flash Backup 1.0](docs/screenshots/home.png)
+![Flash Backup in dark mode](docs/screenshots/home.png)
 
-*The 1.0 design.*
+![Flash Backup in light mode](docs/screenshots/home-light.png)
 
-![Flash Backup 1.0 setup updating 2.1.1](docs/screenshots/setup.png)
+*Dark and light: Settings → Window → Appearance (Auto follows Windows).*
 
-*The 1.0 setup finding 2.1.1 and updating it.*
+![Settings](docs/screenshots/settings.png)
+
+![Flash Backup setup updating 2.1.1](docs/screenshots/setup.png)
+
+*The setup finding an older version and updating it.*
+
+## New in 1.1
+
+- **New logo**, sharp at every size: title bar, Start menu, tray and installer.
+- **Appearance: Auto, Light or Dark.** Auto follows Windows' setting and switches when it does.
+- **Backups over 4 GB fixed.** 1.0.2's zip library wrote wrong file positions past the first 4 GB, so big backups failed their check. Fixed with a newer zip library.
+- **Your earlier backups are safe if a backup fails.** Old backups are only cleared away once the new one has finished and passed its check. A zip that fails its check is removed so it can't fill the drive.
+- **No endless retries.** A failing scheduled task is tried three times, then waits for its next scheduled time.
+- **Faster backups.** Big files go straight into the backup (they used to be written twice), compression uses the faster zlib-rs engine, and memory use stays flat.
+- **Quick check afterwards.** Checking a backup now confirms the zip's structure in seconds; reading every byte back is an option in the task.
+- **Tested on every build.** Real backups (full, incremental, encrypted and one over 4 GB) are made, checked and restored by the build.
 
 ## Features
 
@@ -101,7 +116,7 @@ None of this uses GParted's code. It's written for Windows from scratch, so Flas
 | Create bootable media | Opens Windows' Recovery Drive tool to make a recovery USB. |
 | Recovery environment | Shows whether Windows Recovery is turned on and lets you restart into it. |
 | Explore image | Mounts an image or system backup read-only in File Explorer. |
-| Check image | Re-reads a backup and confirms it isn't damaged: CRC check for zips, SHA-256 check for images. |
+| Check image | Re-reads a backup and confirms it isn't damaged: CRC check for zips, SHA-256 check for images. After a backup, a quick structural check runs by default (seconds); the full read-back is an option per task. |
 | Disk wipe | Erases a disk or partition. Methods: 1 pass zeros, 1 pass random, DoD 5220.22-M (3 passes), DoD 5220.22-M ECE (7), Gutmann (35), or a custom number of passes (1–35). |
 | Wipe free space | Overwrites a drive's empty space with any of the wipe methods above (and, on NTFS, unused file records) so deleted files can't be recovered. Existing files aren't touched. Fill files are removed afterwards, and again at next start if Flash Backup was stopped mid-way. |
 | Secure delete files | Shreds chosen files and folders: overwrites them in place with the chosen passes (including cluster slack), renames them to random names, empties and deletes them. Windows, Program Files, whole drives and user profiles are refused. On SSDs this can't be guaranteed; see the in-app note. |
@@ -124,13 +139,13 @@ None of this uses GParted's code. It's written for Windows from scratch, so Flas
 
 ## Install
 
-**FlashBackup-Setup-1.0.0.exe** is a normal Windows installer:
+**FlashBackup-Setup-1.1.0.exe** is a normal Windows installer:
 
 - Welcome, Location, Options, Install and Finish steps.
 - Options: background service, start in the tray at sign-in, Start menu and desktop shortcuts.
 - It finds **any earlier Flash Backup** (the 2.x versions included, even though their numbers are higher, from this setup, the earlier Inno setup or Install.cmd) or **Vaultline**, closes everything, stops the service, removes the old program files and installs 1.0 in their place. Your tasks, history and backups are kept; Vaultline's are moved across.
 - It adds an uninstaller to *Settings → Apps*.
-- `FlashBackup-Setup-1.0.0.exe --silent` updates without the wizard, keeping your choices.
+- `FlashBackup-Setup-1.1.0.exe --silent` updates without the wizard, keeping your choices.
 
 ### Making the installer
 
