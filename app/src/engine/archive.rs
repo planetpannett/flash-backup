@@ -192,7 +192,7 @@ impl View {
         } else {
             for i in 0..zip.len() {
                 let f = zip.by_index_raw(i)?;
-                let name = f.name().replace('\\', "/");
+                let name = f.name()?.replace('\\', "/");
                 if name.starts_with(META_FOLDER) {
                     continue;
                 }

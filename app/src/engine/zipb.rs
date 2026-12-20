@@ -866,7 +866,7 @@ pub fn verify(backup: &BackupRecord, record: &mut BackupRecord, password: Option
     for i in 0..zip.len() {
         let f = zip.by_index_raw(i)?;
         if !f.is_dir() {
-            names.push(f.name().to_string());
+            names.push(f.name()?.to_string());
             total += f.size() as i64;
         }
     }
