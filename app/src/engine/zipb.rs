@@ -401,7 +401,7 @@ fn fill_batch<W: Write + Seek>(
 
 fn worker(
     shared: Arc<Shared>,
-    tx: mpsc::Sender<Res<Batch>>,
+    tx: mpsc::SyncSender<Res<Batch>>,
     mode: CompressionMode,
     password: Option<String>,
     temp_base: PathBuf,
@@ -445,15 +445,37 @@ fn worker(
     }
 }
 
-/// Splits the files into batches: many small files together, big files on their own.
-fn make_batches(files: &[Found], order: &[usize]) -> VecDeque<Vec<usize>> {
+/// Adds a finished batch from a compression thread to the backup (already compressed: copied as is).
+fn merge_batch<W: Write + Seek>(zip: &mut ZipWriter<W>, batch: Batch, written: &mut Vec<usize>) -> Res<()> {
+    match batch {
+        Batch::Memory(bytes, w) => {
+            written.extend(w);
+            zip.merge_archive(ZipArchive::new(Cursor::new(bytes))?)?;
+            Ok(())
+        }
+        Batch::Temp(path, w) => {
+            written.extend(w);
+            let r = File::open(&path)
+                .map_err(Error::from)
+                .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).map_err(Error::from))
+                .and_then(|a| zip.merge_archive(a).map_err(Error::from));
+            try_delete(&path);
+            r
+        }
+    }
+}
+
+/// Splits the files into batches of small files for the compression threads. Big files are
+/// returned separately: they're written straight into the backup (each byte written once).
+fn make_batches(files: &[Found], order: &[usize]) -> (VecDeque<Vec<usize>>, VecDeque<usize>) {
     let mut out = VecDeque::new();
+    let mut big = VecDeque::new();
     let mut cur = Vec::new();
     let mut cur_bytes = 0i64;
     for &i in order {
         let s = files[i].size;
         if s > MEMORY_BATCH {
-            out.push_back(vec![i]);
+            big.push_back(i);
             continue;
         }
         if !cur.is_empty() && (cur_bytes + s > MEMORY_BATCH || cur.len() >= BATCH_FILES) {
@@ -466,7 +488,7 @@ fn make_batches(files: &[Found], order: &[usize]) -> VecDeque<Vec<usize>> {
     if !cur.is_empty() {
         out.push_back(cur);
     }
-    out
+    (out, big)
 }
 
 fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: Option<&Path>) -> Res<()> {
@@ -598,8 +620,9 @@ fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: O
     });
 
     let threads = ctx.threads.max(1);
+    let (batches, mut big_files) = make_batches(&found, &to_write);
     let shared = Arc::new(Shared {
-        queue: Mutex::new(make_batches(&found, &to_write)),
+        queue: Mutex::new(batches),
         files: found,
         bytes_done: AtomicI64::new(0),
         files_done: AtomicI64::new(0),
@@ -610,7 +633,8 @@ fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: O
     let outcome: Res<(Vec<usize>, i64)> = (|| {
         let file = File::create(&partial_path)?;
         let mut zip = ZipWriter::new(BufWriter::with_capacity(BUFFER, file));
-        let (tx, rx) = mpsc::channel::<Res<Batch>>();
+        // Bounded, so finished batches never pile up in memory while a big file is being written.
+        let (tx, rx) = mpsc::sync_channel::<Res<Batch>>(threads * 2);
         let background = job.low_priority || ctx.throttle.is_gentle();
         let mut handles = Vec::new();
         for n in 0..threads {
@@ -620,26 +644,73 @@ fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: O
         }
         drop(tx);
 
+        // Progress is reported by its own small thread, so it keeps moving while a big file is
+        // being written.
+        let progress_done = Arc::new(AtomicBool::new(false));
+        let progress_thread = {
+            let (shared, done, c) = (shared.clone(), progress_done.clone(), ctx.clone());
+            std::thread::spawn(move || {
+                while !done.load(Ordering::Relaxed) {
+                    let (b, f) = (shared.bytes_done.load(Ordering::Relaxed), shared.files_done.load(Ordering::Relaxed));
+                    let item = shared.current.lock().unwrap().clone();
+                    c.progress.update(|p| {
+                        p.bytes_done = b;
+                        p.files_done = f;
+                        p.current_item = item;
+                        p.percent = if write_bytes > 0 {
+                            (b as f64 * 100.0 / write_bytes as f64).min(100.0)
+                        } else if write_files > 0 {
+                            (f as f64 * 100.0 / write_files as f64).min(100.0)
+                        } else {
+                            100.0
+                        };
+                        p.paused = c.cancel.is_paused();
+                    });
+                    std::thread::sleep(Duration::from_millis(250));
+                }
+            })
+        };
         let mut written: Vec<usize> = Vec::with_capacity(to_write.len());
         let mut failure: Option<Error> = None;
+        let mut main_buf = vec![0u8; BUFFER];
+        let main_password = password.clone();
         loop {
+            // While the threads compress small files, this thread writes the big ones straight
+            // into the backup (before, they went through a temporary zip and were written twice).
+            if failure.is_none() && !shared.abort.load(Ordering::Relaxed) && ctx.cancel.reason() != StopReason::SaveAndStop {
+                match rx.try_recv() {
+                    Ok(Ok(batch)) => {
+                        // A batch is ready: add it first, so the threads never wait on us for long.
+                        if let Err(e) = merge_batch(&mut zip, batch, &mut written) {
+                            failure = Some(e);
+                            shared.abort.store(true, Ordering::SeqCst);
+                        }
+                        continue;
+                    }
+                    Ok(Err(e)) => {
+                        failure = Some(e);
+                        shared.abort.store(true, Ordering::SeqCst);
+                        continue;
+                    }
+                    Err(_) => {}
+                }
+                if let Some(i) = big_files.pop_front() {
+                    let r = add_file(&mut zip, &shared.files[i], job.compression, main_password.as_deref(), &mut main_buf, &shared, ctx, &warnings);
+                    match r {
+                        Ok(true) => written.push(i),
+                        Ok(false) => {}
+                        Err(e) => {
+                            failure = Some(e);
+                            shared.abort.store(true, Ordering::SeqCst);
+                        }
+                    }
+                    shared.files_done.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+            }
             match rx.recv_timeout(Duration::from_millis(250)) {
                 Ok(Ok(batch)) => {
-                    let merge = match batch {
-                        Batch::Memory(bytes, w) => {
-                            written.extend(w);
-                            ZipArchive::new(Cursor::new(bytes)).map_err(Error::from).and_then(|a| zip.merge_archive(a).map_err(Error::from))
-                        }
-                        Batch::Temp(path, w) => {
-                            written.extend(w);
-                            let r = File::open(&path)
-                                .map_err(Error::from)
-                                .and_then(|f| ZipArchive::new(std::io::BufReader::new(f)).map_err(Error::from))
-                                .and_then(|a| zip.merge_archive(a).map_err(Error::from));
-                            try_delete(&path);
-                            r
-                        }
-                    };
+                    let merge = merge_batch(&mut zip, batch, &mut written);
                     if let Err(e) = merge {
                         failure = Some(e);
                         shared.abort.store(true, Ordering::SeqCst);
@@ -654,25 +725,12 @@ fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: O
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
             }
-            let (b, f) = (shared.bytes_done.load(Ordering::Relaxed), shared.files_done.load(Ordering::Relaxed));
-            let item = shared.current.lock().unwrap().clone();
-            ctx.progress.update(|p| {
-                p.bytes_done = b;
-                p.files_done = f;
-                p.current_item = item;
-                p.percent = if write_bytes > 0 {
-                    (b as f64 * 100.0 / write_bytes as f64).min(100.0)
-                } else if write_files > 0 {
-                    (f as f64 * 100.0 / write_files as f64).min(100.0)
-                } else {
-                    100.0
-                };
-                p.paused = ctx.cancel.is_paused();
-            });
         }
         for h in handles {
             let _ = h.join();
         }
+        progress_done.store(true, Ordering::SeqCst);
+        let _ = progress_thread.join();
         // Clean any temporary batch files left by a failure.
         for n in 0..threads {
             for k in 1..1000 {
@@ -854,8 +912,10 @@ pub fn prepare_job_folder(job: &BackupJob) -> Res<(PathBuf, String)> {
     Ok((dir, safe))
 }
 
-/// Checks a zip backup by reading every file back (zip checks each file's CRC or AES code).
-pub fn verify(backup: &BackupRecord, record: &mut BackupRecord, password: Option<&str>, ctx: &RunCtx) -> Res<()> {
+/// Checks a zip backup. `full`: reads every file back (zip checks each file's CRC or AES code).
+/// Otherwise a quick check: every entry's header is found where the zip's directory says, with
+/// the right name and sizes — which catches a damaged or wrongly written zip in seconds.
+pub fn verify(backup: &BackupRecord, record: &mut BackupRecord, password: Option<&str>, ctx: &RunCtx, full: bool) -> Res<()> {
     let path = Path::new(&backup.output);
     if !path.exists() {
         bail!("The backup file no longer exists.");
@@ -869,6 +929,43 @@ pub fn verify(backup: &BackupRecord, record: &mut BackupRecord, password: Option
             names.push(f.name()?.to_string());
             total += f.size() as i64;
         }
+    }
+    if !full {
+        ctx.progress.update(|p| {
+            p.phase = "Checking the zip".into();
+            p.files_total = names.len() as i64;
+        });
+        let mut bad = 0i64;
+        let n = zip.len();
+        for i in 0..n {
+            ctx.cancel.check()?;
+            // Opening an entry reads its local header from where the directory points.
+            if zip.by_index_raw(i).is_err() {
+                bad += 1;
+            }
+            if i % 2000 == 0 {
+                let done = i as i64;
+                ctx.progress.update(|p| {
+                    p.files_done = done;
+                    p.percent = done as f64 * 100.0 / n.max(1) as f64;
+                });
+            }
+        }
+        let view = archive::View::load(path, password);
+        let missing = view.as_ref().map(|v| v.missing_zips()).unwrap_or_default();
+        record.file_count = names.len() as i64;
+        record.source_bytes = total;
+        if bad > 0 {
+            record.status = RunStatus::Failed;
+            record.message = format!("{} of {} file(s) in the zip are damaged.", group(bad), group(n as i64));
+        } else if !missing.is_empty() {
+            record.status = RunStatus::Failed;
+            record.message = format!("The zip is intact, but {} older backup(s) it builds on are missing.", missing.len());
+        } else {
+            record.status = RunStatus::Succeeded;
+            record.message = format!("Zip structure is intact: {} files.", group(names.len() as i64));
+        }
+        return Ok(());
     }
     let mut meter = super::progress::Meter::new(&ctx.progress, total);
     let n_files = names.len() as i64;
@@ -930,4 +1027,200 @@ pub fn verify(backup: &BackupRecord, record: &mut BackupRecord, password: Option
         record.message = format!("Zip is intact: {} files, {} checked.", group(files), fmt_bytes(total));
     }
     Ok(())
+}
+
+/// Real backups made, checked and restored on the build machine. They guard against problems
+/// like the one in 1.0.2, where zips over 4 GB were written with wrong file positions.
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+    use crate::engine::progress::{Cancel, Progress, Throttle};
+    use crate::engine::restore;
+    use crate::store::HistoryStore;
+    use std::io::Read;
+
+    fn ctx() -> RunCtx {
+        RunCtx {
+            progress: Progress::new(),
+            cancel: Cancel::new(),
+            throttle: Throttle::new(0, 0),
+            threads: 4,
+            history: Arc::new(HistoryStore::new()),
+            force_full: false,
+            resume: false,
+        }
+    }
+
+    fn temp(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("fb-test-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Bytes that don't compress (so sizes are real) but are quick to make.
+    fn noise(seed: u64, len: usize) -> Vec<u8> {
+        let mut x = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (0..len)
+            .map(|_| {
+                x ^= x << 13;
+                x ^= x >> 7;
+                x ^= x << 17;
+                x as u8
+            })
+            .collect()
+    }
+
+    fn job(src: &Path, dest: &Path, name: &str) -> BackupJob {
+        BackupJob {
+            id: crate::util::new_id(),
+            name: name.into(),
+            kind: JobKind::Files,
+            sources: vec![src.to_string_lossy().to_string()],
+            destination: dest.to_string_lossy().to_string(),
+            compression: CompressionMode::Balanced,
+            use_snapshot: false,
+            ..Default::default()
+        }
+    }
+
+    fn backup(job: &BackupJob, c: &RunCtx) -> BackupRecord {
+        let mut r = BackupRecord { id: crate::util::new_id(), job_id: job.id.clone(), job_name: job.name.clone(), job_kind: job.kind, kind: RunKind::Backup, ..Default::default() };
+        run(job, &mut r, c).unwrap();
+        assert!(Path::new(&r.output).exists(), "the zip was made");
+        r
+    }
+
+    fn check(r: &BackupRecord, pw: Option<&str>, c: &RunCtx) {
+        for full in [false, true] {
+            let mut v = BackupRecord::default();
+            verify(r, &mut v, pw, c, full).unwrap();
+            assert_eq!(v.status, RunStatus::Succeeded, "check (full={full}) failed: {}", v.message);
+        }
+    }
+
+    /// Every file under `a` is in `b` with the same content.
+    fn same_tree(a: &Path, b: &Path) {
+        for e in walkdir(a) {
+            let rel = e.strip_prefix(a).unwrap();
+            let other = b.join(rel);
+            assert!(other.exists(), "{} was restored", rel.display());
+            assert_eq!(std::fs::read(&e).unwrap(), std::fs::read(&other).unwrap(), "{} has the same content", rel.display());
+        }
+    }
+
+    fn walkdir(p: &Path) -> Vec<PathBuf> {
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(p).unwrap().flatten() {
+            let path = e.path();
+            if path.is_dir() {
+                out.extend(walkdir(&path));
+            } else {
+                out.push(path);
+            }
+        }
+        out
+    }
+
+    fn restore_to(r: &BackupRecord, to: &Path, pw: Option<&str>, c: &RunCtx) {
+        let req = RestoreRequest { backup_id: r.id.clone(), target_folder: Some(to.to_string_lossy().to_string()), overwrite: true, items: vec![], password: pw.map(|s| s.to_string()) };
+        let mut rec = BackupRecord::default();
+        restore::run(r, &req, &mut rec, pw, c).unwrap();
+    }
+
+    /// The restored copy of `src` (restores keep the source folder's name under the target).
+    fn restored_root(to: &Path, src: &Path) -> PathBuf {
+        let named = to.join(src.file_name().unwrap());
+        if named.exists() {
+            named
+        } else {
+            to.to_path_buf()
+        }
+    }
+
+    fn make_source(src: &Path) {
+        for i in 0..1500u64 {
+            let d = src.join(format!("folder{}", i / 300));
+            std::fs::create_dir_all(&d).unwrap();
+            let len = 200 + (i as usize * 7919) % 60_000;
+            let data = if i % 3 == 0 { vec![b'a'; len] } else { noise(i, len) };
+            std::fs::write(d.join(format!("file{i}.{}", if i % 2 == 0 { "txt" } else { "jpg" })), data).unwrap();
+        }
+        // Two files bigger than a batch: written straight into the backup.
+        std::fs::write(src.join("big1.bin"), noise(99, 60 << 20)).unwrap();
+        std::fs::write(src.join("big2.log"), vec![b'x'; 70 << 20]).unwrap();
+    }
+
+    #[test]
+    fn full_backup_checks_and_restores() {
+        let (src, dest, out) = (temp("src1"), temp("dest1"), temp("out1"));
+        make_source(&src);
+        let c = ctx();
+        let j = job(&src, &dest, "Full test");
+        let r = backup(&j, &c);
+        check(&r, None, &c);
+        restore_to(&r, &out, None, &c);
+        same_tree(&src, &restored_root(&out, &src));
+    }
+
+    #[test]
+    fn incremental_saves_only_changes_and_restores_everything() {
+        let (src, dest, out) = (temp("src2"), temp("dest2"), temp("out2"));
+        make_source(&src);
+        let c = ctx();
+        let mut j = job(&src, &dest, "Incremental test");
+        j.incremental = true;
+        let first = backup(&j, &c);
+        std::thread::sleep(Duration::from_secs(2));
+        std::fs::write(src.join("folder0").join("file0.txt"), b"changed").unwrap();
+        std::fs::write(src.join("new.txt"), b"new file").unwrap();
+        let second = backup(&j, &c);
+        assert!(second.output_bytes < first.output_bytes / 10, "the incremental zip only holds the changes");
+        check(&second, None, &c);
+        restore_to(&second, &out, None, &c);
+        same_tree(&src, &restored_root(&out, &src));
+    }
+
+    #[test]
+    fn encrypted_backup_needs_its_password() {
+        let (src, dest, out) = (temp("src3"), temp("dest3"), temp("out3"));
+        make_source(&src);
+        let c = ctx();
+        let mut j = job(&src, &dest, "Encrypted test");
+        j.encrypt = true;
+        j.zip_password_protected = Some(crate::secret::protect("correct horse battery").unwrap());
+        let r = backup(&j, &c);
+        check(&r, Some("correct horse battery"), &c);
+        let mut zip = ZipArchive::new(File::open(&r.output).unwrap()).unwrap();
+        let name = (0..zip.len()).map(|i| zip.by_index_raw(i).unwrap().name().unwrap().to_string()).find(|n| n.ends_with(".txt")).unwrap();
+        assert!(zip.by_name(&name).map(|mut f| f.read(&mut [0u8; 8]).is_ok()).unwrap_or(false) == false, "can't be read without the password");
+        restore_to(&r, &out, Some("correct horse battery"), &c);
+        same_tree(&src, &restored_root(&out, &src));
+    }
+
+    /// Over 4 GB, with both big files and batches past the 4 GB mark (the 1.0.2 bug).
+    /// Stored (.jpg) and zero-filled so it's quick to make.
+    #[test]
+    fn backup_over_4gb_is_intact() {
+        if std::env::var("FB_BIG_TEST").is_err() {
+            return;
+        }
+        let (src, dest) = (temp("src4"), temp("dest4"));
+        let chunk = vec![0u8; 64 << 20];
+        for i in 0..40 {
+            std::fs::write(src.join(format!("big{i}.jpg")), &chunk).unwrap(); // 2.5 GB in big files
+        }
+        let small = vec![0u8; 1 << 20];
+        for i in 0..2200 {
+            let d = src.join(format!("s{}", i / 500));
+            std::fs::create_dir_all(&d).unwrap();
+            std::fs::write(d.join(format!("p{i}.jpg")), &small).unwrap(); // 2.2 GB in batches
+        }
+        let c = ctx();
+        let r = backup(&job(&src, &dest, "Big test"), &c);
+        assert!(r.output_bytes > 4_400_000_000, "the zip is over 4 GB");
+        check(&r, None, &c);
+        let _ = std::fs::remove_dir_all(&src);
+        let _ = std::fs::remove_dir_all(&dest);
+    }
 }

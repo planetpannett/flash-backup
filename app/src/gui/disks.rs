@@ -103,7 +103,7 @@ impl DisksPage {
         self.header(ui, env, "Clone", "Copy Windows, a whole disk or a partition onto another drive, ready to use.");
         let Some(disks) = disks else {
             card().show(ui, |ui| {
-                row(ui, Some((icon::DRIVE, MUTED)), if self.disks.busy() { "Reading the disks…" } else { "Couldn't list the disks" }, self.disks.error.as_deref().unwrap_or(""), |_| {});
+                row(ui, Some((icon::DRIVE, MUTED())), if self.disks.busy() { "Reading the disks…" } else { "Couldn't list the disks" }, self.disks.error.as_deref().unwrap_or(""), |_| {});
             });
             return;
         };
@@ -139,7 +139,7 @@ impl DisksPage {
         card().show(ui, |ui| match self.clone_kind {
             CloneKind::System => {
                 let sys = disks.iter().find(|d| d.is_boot);
-                row(ui, Some((icon::WINDOWS, ACCENT_TEXT)), "From the Windows disk", &sys.map(|d| format!("{} · {}", d.title(), d.details())).unwrap_or_else(|| "Couldn't find it".into()), |_| {});
+                row(ui, Some((icon::WINDOWS, ACCENT_TEXT())), "From the Windows disk", &sys.map(|d| format!("{} · {}", d.title(), d.details())).unwrap_or_else(|| "Couldn't find it".into()), |_| {});
                 row_line(ui);
                 let opts = disk_opts(&|d: &DiskInfo| !d.is_boot, "Choose the new disk");
                 setting(ui, "To", "Everything on it is replaced. Start-up partitions are copied and the PC can start from it.", |ui| {
@@ -149,7 +149,7 @@ impl DisksPage {
                     let used = s.used_end();
                     if t.size < used {
                         row_line(ui);
-                        row(ui, Some((icon::INFO, MUTED)), "The new disk is smaller", "The Windows partition is shrunk to fit, as long as its files fit.", |_| {});
+                        row(ui, Some((icon::INFO, MUTED())), "The new disk is smaller", "The Windows partition is shrunk to fit, as long as its files fit.", |_| {});
                     }
                 }
             }
@@ -222,7 +222,7 @@ impl DisksPage {
         self.header(ui, env, "Partitions", "See how each disk is laid out, and create, resize, format or remove partitions.");
         let Some(disks) = disks else {
             card().show(ui, |ui| {
-                row(ui, Some((icon::DRIVE, MUTED)), if self.disks.busy() { "Reading the disks…" } else { "Couldn't list the disks" }, self.disks.error.as_deref().unwrap_or(""), |_| {});
+                row(ui, Some((icon::DRIVE, MUTED())), if self.disks.busy() { "Reading the disks…" } else { "Couldn't list the disks" }, self.disks.error.as_deref().unwrap_or(""), |_| {});
             });
             return;
         };
@@ -231,7 +231,7 @@ impl DisksPage {
             card().show(ui, |ui| {
                 egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(d.details()).font(font(12.5)).color(MUTED));
+                        ui.label(RichText::new(d.details()).font(font(12.5)).color(MUTED()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             if d.is_offline && button(ui, Kind::Secondary, "Bring online").clicked() {
                                 self.quick(env, d, None, PartitionAction::OnlineDisk, "Bring the disk online");
@@ -256,7 +256,7 @@ impl DisksPage {
                         flags.push("Start-up");
                     }
                     let sub = format!("{}{}", p.details(), if flags.is_empty() { String::new() } else { format!(" · {}", flags.join(", ")) });
-                    row(ui, Some((icon::DRIVE, if p.is_boot { ACCENT_TEXT } else { MUTED })), &p.title(), &sub, |ui| {
+                    row(ui, Some((icon::DRIVE, if p.is_boot { ACCENT_TEXT() } else { MUTED() })), &p.title(), &sub, |ui| {
                         let menu = ui.menu_button(RichText::new("Change ▾").font(font(12.5)), |ui| {
                             ui.set_min_width(180.0);
                             let pick = |ui: &mut Ui, label: &str, a: PartitionAction| {
@@ -303,7 +303,7 @@ impl DisksPage {
                 }
                 for (o, s) in gaps(d) {
                     row_line(ui);
-                    row(ui, Some((icon::ADD, FAINT)), "Free space", &format!("{} not in use", fmt_bytes(s)), |ui| {
+                    row(ui, Some((icon::ADD, FAINT())), "Free space", &format!("{} not in use", fmt_bytes(s)), |ui| {
                         if button(ui, Kind::Secondary, "New partition…").clicked() {
                             self.open(d, None, PartitionAction::Create, (o, s));
                         }
@@ -418,14 +418,14 @@ impl DisksPage {
                         }
                     }
                     (_, Some(e)) => {
-                        banner(ui, icon::WARNING, BAD, e);
+                        banner(ui, icon::WARNING, BAD(), e);
                     }
                     _ => {
                         muted(ui, "Working out how far it can grow or shrink…");
                     }
                 },
                 PartitionAction::Format => {
-                    banner(ui, icon::WARNING, WARN, "Everything on it is erased.");
+                    banner(ui, icon::WARNING, WARN(), "Everything on it is erased.");
                     ui.add_space(8.0);
                     ui.horizontal(|ui| {
                         ui.label("File system");
@@ -444,7 +444,7 @@ impl DisksPage {
                     text_input(ui, &mut dl.label, "Name", 260.0);
                 }
                 PartitionAction::Delete => {
-                    banner(ui, icon::WARNING, BAD, "Everything on it is lost. This can't be undone.");
+                    banner(ui, icon::WARNING, BAD(), "Everything on it is lost. This can't be undone.");
                 }
                 PartitionAction::InitializeDisk | PartitionAction::ConvertDisk => {
                     if dl.action == PartitionAction::ConvertDisk {
@@ -507,7 +507,7 @@ fn layout_bar(ui: &mut Ui, d: &DiskInfo) {
     let width = ui.available_width();
     let (rect, _) = ui.allocate_exact_size(egui::vec2(width, 22.0), egui::Sense::hover());
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, 4.0, INPUT);
+    painter.rect_filled(rect, 4.0, INPUT());
     if d.size <= 0 {
         return;
     }
@@ -516,20 +516,20 @@ fn layout_bar(ui: &mut Ui, d: &DiskInfo) {
         let w = (width * (p.size as f32 / d.size as f32)).max(3.0);
         let r = egui::Rect::from_min_size(egui::pos2(x0, rect.top()), egui::vec2(w, rect.height())).shrink2(egui::vec2(1.0, 0.0));
         let color = if p.is_boot {
-            ACCENT
+            ACCENT()
         } else if p.is_system || p.is_hidden {
-            BUTTON_LINE
+            BUTTON_LINE()
         } else {
-            ACCENT_SOFT_LINE
+            ACCENT_SOFT_LINE()
         };
         painter.rect_filled(r, 3.0, color);
         if p.free > 0 && p.size > 0 {
             let used = 1.0 - p.free as f32 / p.size as f32;
             let u = egui::Rect::from_min_size(r.left_bottom() - egui::vec2(0.0, 3.0), egui::vec2(r.width() * used, 3.0));
-            painter.rect_filled(u, 0.0, TEXT_SOFT.gamma_multiply(0.5));
+            painter.rect_filled(u, 0.0, TEXT_SOFT().gamma_multiply(0.5));
         }
         if r.width() > 40.0 {
-            painter.text(r.center(), egui::Align2::CENTER_CENTER, p.title(), font(11.0), TEXT);
+            painter.text(r.center(), egui::Align2::CENTER_CENTER, p.title(), font(11.0), TEXT());
         }
     }
 }

@@ -425,6 +425,8 @@ pub struct BackupJob {
 
     // Protection and options
     pub verify_after: bool,
+    /// Read every byte back when checking (slow); otherwise a quick check of the zip's structure.
+    pub verify_full: bool,
     pub low_priority: bool,
     pub run_before: String,
     pub run_after: String,
@@ -1222,6 +1224,15 @@ pub struct NotifyTestRequest {
     pub settings: NotificationSettings,
 }
 
+/// Light or dark look; Auto follows Windows.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ThemeMode {
+    #[default]
+    Auto,
+    Light,
+    Dark,
+}
+
 /// App-wide settings (new in 1.0).
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -1241,6 +1252,8 @@ pub struct AppSettings {
     pub status_page_key: String,
     pub minimize_to_tray: bool,
     pub show_progress_popup: bool,
+    /// Auto (follow Windows), Light or Dark.
+    pub theme: ThemeMode,
 }
 
 impl Default for AppSettings {
@@ -1257,6 +1270,7 @@ impl Default for AppSettings {
             status_page_key: String::new(),
             minimize_to_tray: true,
             show_progress_popup: true,
+            theme: ThemeMode::Auto,
         }
     }
 }

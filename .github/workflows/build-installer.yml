@@ -26,9 +26,11 @@ jobs:
         shell: pwsh
         run: cargo build --release --workspace
 
-      - name: Run the tests
+      - name: Run the tests (real backups, checks and restores, including one over 4 GB)
         shell: pwsh
-        run: cargo test --release --workspace
+        env:
+          FB_BIG_TEST: '1'
+        run: cargo test --release --workspace -- --test-threads=1
 
       - name: Pack the installer
         shell: pwsh

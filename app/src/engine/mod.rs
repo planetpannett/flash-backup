@@ -455,7 +455,7 @@ impl Engine {
         if job.kind.is_zip() {
             let pw = zipb::password_for(job)?;
             // A zip that can't even be opened is a failed check, not a crash of the run.
-            if let Err(e) = zipb::verify(record, &mut check, pw.as_deref(), ctx) {
+            if let Err(e) = zipb::verify(record, &mut check, pw.as_deref(), ctx, job.verify_full) {
                 if e.cancelled {
                     return Err(e);
                 }
@@ -497,7 +497,7 @@ impl Engine {
             OperationKind::CheckZip => {
                 let b = need(backup)?;
                 let pw = self.password_for_backup(b, None)?;
-                zipb::verify(b, record, pw.as_deref(), ctx)
+                zipb::verify(b, record, pw.as_deref(), ctx, true)
             }
             OperationKind::ManagePartition => disk::partition::run(op, record, ctx),
             OperationKind::WipeFreeSpace => disk::tools::wipe_free_space(op, record, ctx),

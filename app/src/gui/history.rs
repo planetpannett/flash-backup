@@ -56,13 +56,13 @@ impl HistoryPage {
                         let title = if d.label.is_empty() { d.root.clone() } else { format!("{} {}", d.root, d.label) };
                         egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(icon::DRIVE.to_string()).font(icon_font(16.0)).color(ACCENT_TEXT));
-                                ui.label(RichText::new(&title).font(bold(14.0)).color(TEXT));
+                                ui.label(RichText::new(icon::DRIVE.to_string()).font(icon_font(16.0)).color(ACCENT_TEXT()));
+                                ui.label(RichText::new(&title).font(bold(14.0)).color(TEXT()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if d.total > 0 {
-                                        ui.label(RichText::new(format!("{} backups · {} free of {}", fmt_bytes(used), fmt_bytes(d.free), fmt_bytes(d.total))).font(font(12.0)).color(MUTED));
+                                        ui.label(RichText::new(format!("{} backups · {} free of {}", fmt_bytes(used), fmt_bytes(d.free), fmt_bytes(d.total))).font(font(12.0)).color(MUTED()));
                                     } else {
-                                        ui.label(RichText::new(format!("{} backups", fmt_bytes(used))).font(font(12.0)).color(MUTED));
+                                        ui.label(RichText::new(format!("{} backups", fmt_bytes(used))).font(font(12.0)).color(MUTED()));
                                     }
                                 });
                             });
@@ -73,8 +73,8 @@ impl HistoryPage {
                             ui.add_space(4.0);
                             for j in &d.jobs {
                                 ui.horizontal(|ui| {
-                                    ui.label(RichText::new(&j.job_name).font(font(12.5)).color(TEXT_SOFT));
-                                    ui.label(RichText::new(format!("{} backup(s), {}", j.count, fmt_bytes(j.bytes))).font(font(12.0)).color(FAINT));
+                                    ui.label(RichText::new(&j.job_name).font(font(12.5)).color(TEXT_SOFT()));
+                                    ui.label(RichText::new(format!("{} backup(s), {}", j.count, fmt_bytes(j.bytes))).font(font(12.0)).color(FAINT()));
                                     ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                         if !j.folder.is_empty() && ui.link(RichText::new("Open").font(font(12.0))).clicked() {
                                             crate::win::open(&j.folder);
@@ -119,7 +119,7 @@ impl HistoryPage {
         section(ui, &format!("{} run(s)", group(list.len() as i64)));
         card().show(ui, |ui| {
             if list.is_empty() {
-                row(ui, Some((icon::INFO, MUTED)), "Nothing here yet", "", |_| {});
+                row(ui, Some((icon::INFO, MUTED())), "Nothing here yet", "", |_| {});
             }
             for (i, r) in list.iter().take(self.shown).enumerate() {
                 if i > 0 {
@@ -148,20 +148,20 @@ impl HistoryPage {
                 let resp = row(ui, Some((glyph, status_color(r.status))), r.display_name(), &sub, |ui| {
                     badge(ui, r.status.label(), status_color(r.status));
                     if !r.backup_type.is_empty() {
-                        badge(ui, &r.backup_type, MUTED);
+                        badge(ui, &r.backup_type, MUTED());
                     }
                     if r.encrypted {
-                        ui.label(RichText::new(icon::LOCK.to_string()).font(icon_font(13.0)).color(MUTED)).on_hover_text("Encrypted");
+                        ui.label(RichText::new(icon::LOCK.to_string()).font(icon_font(13.0)).color(MUTED())).on_hover_text("Encrypted");
                     }
                 });
                 if resp.clicked() {
                     self.open = if open { None } else { Some(r.id.clone()) };
                 }
                 if open {
-                    egui::Frame::none().fill(SELECTED).inner_margin(egui::Margin { left: 50.0, right: 16.0, top: 8.0, bottom: 12.0 }).show(ui, |ui| {
+                    egui::Frame::none().fill(SELECTED()).inner_margin(egui::Margin { left: 50.0, right: 16.0, top: 8.0, bottom: 12.0 }).show(ui, |ui| {
                         ui.set_width(ui.available_width());
                         if !r.message.is_empty() {
-                            ui.add(egui::Label::new(RichText::new(&r.message).font(font(13.0)).color(TEXT_SOFT)).wrap());
+                            ui.add(egui::Label::new(RichText::new(&r.message).font(font(13.0)).color(TEXT_SOFT())).wrap());
                             ui.add_space(4.0);
                         }
                         let mut facts = vec![format!("{}: {}", r.kind.noun(), if r.manual { "started by hand" } else { "scheduled" })];

@@ -115,10 +115,10 @@ impl Editor {
             self.error = self.save.error.clone();
         }
         let mut close = false;
-        egui::TopBottomPanel::bottom("editor_footer").exact_height(56.0).frame(egui::Frame::none().fill(SIDEBAR).inner_margin(egui::Margin::symmetric(18.0, 12.0))).show_inside(ui, |ui| {
+        egui::TopBottomPanel::bottom("editor_footer").exact_height(56.0).frame(egui::Frame::none().fill(SIDEBAR()).inner_margin(egui::Margin::symmetric(18.0, 12.0))).show_inside(ui, |ui| {
             ui.horizontal(|ui| {
                 if let Some(e) = &self.error {
-                    ui.label(RichText::new(icon::WARNING.to_string()).font(icon_font(14.0)).color(BAD));
+                    ui.label(RichText::new(icon::WARNING.to_string()).font(icon_font(14.0)).color(BAD()));
                     ui.add(egui::Label::new(RichText::new(e).font(font(12.5)).color(rgb_err())).truncate());
                 }
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -142,7 +142,7 @@ impl Editor {
                 });
             });
         });
-        egui::CentralPanel::default().frame(egui::Frame::none().fill(CONTENT)).show_inside(ui, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::none().fill(CONTENT())).show_inside(ui, |ui| {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
                 egui::Frame::none().inner_margin(egui::Margin { left: 26.0, right: 26.0, top: 18.0, bottom: 24.0 }).show(ui, |ui| {
                     ui.set_width(ui.available_width().min(860.0));
@@ -150,11 +150,11 @@ impl Editor {
                         if icon_button(ui, icon::BACK, "Back").clicked() {
                             close = true;
                         }
-                        ui.label(RichText::new(kind_glyph(self.job.kind).to_string()).font(icon_font(20.0)).color(ACCENT_TEXT));
+                        ui.label(RichText::new(kind_glyph(self.job.kind).to_string()).font(icon_font(20.0)).color(ACCENT_TEXT()));
                         ui.vertical(|ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.label(RichText::new(if self.is_new { format!("New {}", self.job.kind.label().to_lowercase()) } else { self.job.name.clone() }).font(bold(20.0)).color(TEXT));
-                            ui.label(RichText::new(kind_blurb(self.job.kind)).font(font(12.5)).color(MUTED));
+                            ui.label(RichText::new(if self.is_new { format!("New {}", self.job.kind.label().to_lowercase()) } else { self.job.name.clone() }).font(bold(20.0)).color(TEXT()));
+                            ui.label(RichText::new(kind_blurb(self.job.kind)).font(font(12.5)).color(MUTED()));
                         });
                     });
                     ui.add_space(12.0);
@@ -231,10 +231,10 @@ impl Editor {
                 });
             }
             JobKind::Drivers => {
-                row(ui, Some((icon::INFO, MUTED)), "Every add-on driver on this PC", "Exported with Windows' own pnputil. Restoring reinstalls them in one go.", |_| {});
+                row(ui, Some((icon::INFO, MUTED())), "Every add-on driver on this PC", "Exported with Windows' own pnputil. Restoring reinstalls them in one go.", |_| {});
             }
             JobKind::SystemImage => {
-                row(ui, Some((icon::INFO, MUTED)), "The Windows drive and everything needed to start it", "Made with Windows' own wbadmin; restore it from the Windows recovery screens.", |_| {});
+                row(ui, Some((icon::INFO, MUTED())), "The Windows drive and everything needed to start it", "Made with Windows' own wbadmin; restore it from the Windows recovery screens.", |_| {});
             }
             JobKind::Disk | JobKind::Partition => self.disk_picker(ui),
             _ => self.sync_folders(ui),
@@ -291,7 +291,7 @@ impl Editor {
                 (Some(p), _) => format!("{} folder(s) found, {} in total. Found again at every run.", p.folders.len(), fmt_bytes(p.bytes)),
                 _ => String::new(),
             };
-            row(ui, Some((icon::GAME, ACCENT_TEXT)), "Found automatically", &text, |_| {});
+            row(ui, Some((icon::GAME, ACCENT_TEXT())), "Found automatically", &text, |_| {});
             if let Some(p) = &self.presets.value {
                 for f in p.folders.iter().take(12) {
                     row_line(ui);
@@ -306,7 +306,7 @@ impl Editor {
                 row_line(ui);
             }
             let is_dir = std::path::Path::new(s).is_dir();
-            row(ui, Some((if is_dir { icon::FOLDER } else { icon::FILE }, MUTED)), s, if std::path::Path::new(s).exists() { "" } else { "Can't be found" }, |ui| {
+            row(ui, Some((if is_dir { icon::FOLDER } else { icon::FILE }, MUTED())), s, if std::path::Path::new(s).exists() { "" } else { "Can't be found" }, |ui| {
                 if icon_button(ui, icon::DELETE, "Remove").clicked() {
                     remove = Some(i);
                 }
@@ -338,7 +338,7 @@ impl Editor {
         });
         row_line(ui);
         egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
-            ui.label(RichText::new("Skip these").font(font(14.0)).color(TEXT));
+            ui.label(RichText::new("Skip these").font(font(14.0)).color(TEXT()));
             faint(ui, "One per line. Names like *.tmp or node_modules match anywhere; paths like Downloads\\Big match from the top of each folder.");
             ui.add_space(4.0);
             ui.add(egui::TextEdit::multiline(&mut self.exclude).desired_rows(3).desired_width(f32::INFINITY).hint_text("*.tmp\nnode_modules"));
@@ -381,7 +381,7 @@ impl Editor {
 
     fn disk_picker(&mut self, ui: &mut Ui) {
         let Some(disks) = self.disks.value.clone() else {
-            row(ui, Some((icon::DRIVE, MUTED)), if self.disks.busy() { "Reading the disks…" } else { "Couldn't list the disks" }, self.disks.error.as_deref().unwrap_or(""), |_| {});
+            row(ui, Some((icon::DRIVE, MUTED())), if self.disks.busy() { "Reading the disks…" } else { "Couldn't list the disks" }, self.disks.error.as_deref().unwrap_or(""), |_| {});
             return;
         };
         if self.job.kind == JobKind::Disk {
@@ -454,7 +454,7 @@ impl Editor {
         }
         row_line(ui);
         egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
-            ui.label(RichText::new("Skip these").font(font(14.0)).color(TEXT));
+            ui.label(RichText::new("Skip these").font(font(14.0)).color(TEXT()));
             faint(ui, "One per line, such as *.tmp or node_modules. Office's ~$ lock files are always skipped.");
             ui.add_space(4.0);
             ui.add(egui::TextEdit::multiline(&mut self.exclude).desired_rows(3).desired_width(f32::INFINITY));
@@ -473,7 +473,7 @@ impl Editor {
         if !self.job.destination.trim().is_empty() && !is_unc(&self.job.destination) {
             if let Some(sp) = crate::win::drive_space(&self.job.destination) {
                 row_line(ui);
-                row(ui, Some((icon::DRIVE, MUTED)), &format!("{} free of {}", fmt_bytes(sp.free), fmt_bytes(sp.total)), &format!("Saved in {}\\{}", self.job.destination.trim_end_matches('\\'), safe_file_name(&self.job.name)), |_| {});
+                row(ui, Some((icon::DRIVE, MUTED())), &format!("{} free of {}", fmt_bytes(sp.free), fmt_bytes(sp.total)), &format!("Saved in {}\\{}", self.job.destination.trim_end_matches('\\'), safe_file_name(&self.job.name)), |_| {});
             }
         }
         if is_unc(&self.job.destination) {
@@ -493,7 +493,7 @@ impl Editor {
     fn schedule(&mut self, ui: &mut Ui) {
         let k = self.job.kind;
         if k == JobKind::SyncRealTime {
-            row(ui, Some((icon::SYNC, ACCENT_TEXT)), "All the time", "Changes are copied a couple of seconds after they're saved, while Flash Backup is running.", |_| {});
+            row(ui, Some((icon::SYNC, ACCENT_TEXT())), "All the time", "Changes are copied a couple of seconds after they're saved, while Flash Backup is running.", |_| {});
             return;
         }
         let options = vec![
@@ -562,7 +562,7 @@ impl Editor {
                     number_input(ui, &mut self.job.min_hours_between_runs, 0, 744, 70.0);
                 });
                 row_line(ui);
-                row(ui, Some((icon::INFO, MUTED)), "Needs the background service", "Windows waits up to 10 minutes; a backup still running then carries on next time.", |_| {});
+                row(ui, Some((icon::INFO, MUTED())), "Needs the background service", "Windows waits up to 10 minutes; a backup still running then carries on next time.", |_| {});
             }
             ScheduleKind::Manual => {}
         }
@@ -665,10 +665,16 @@ impl Editor {
 
     fn options(&mut self, ui: &mut Ui, env: &mut Env) {
         if self.job.kind.is_zip() || self.job.kind.is_image() {
-            setting(ui, "Check the backup afterwards", "Reads it back to make sure nothing is damaged.", |ui| {
+            setting(ui, "Check the backup afterwards", "A quick check that the zip is written correctly (a few seconds).", |ui| {
                 switch(ui, &mut self.job.verify_after);
             });
             row_line(ui);
+            if self.job.verify_after && self.job.kind.is_zip() {
+                setting(ui, "Read every file back", "A thorough check of every byte. As slow as the backup itself.", |ui| {
+                    switch(ui, &mut self.job.verify_full);
+                });
+                row_line(ui);
+            }
         }
         setting(ui, "Low priority", "Runs gently in the background so games and apps stay smooth.", |ui| {
             switch(ui, &mut self.job.low_priority);
@@ -699,5 +705,5 @@ impl Editor {
 }
 
 fn rgb_err() -> egui::Color32 {
-    egui::Color32::from_rgb(0xFF, 0xA0, 0xA0)
+    super::theme::pal().danger_text
 }

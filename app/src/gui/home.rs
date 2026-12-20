@@ -17,10 +17,10 @@ pub fn running_card(ui: &mut Ui, env: &mut Env, c: &ProgressInfo) {
         egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 14.0)).show(ui, |ui| {
             ui.set_width(ui.available_width());
             ui.horizontal(|ui| {
-                ui.label(RichText::new(kind_glyph(c.job_kind).to_string()).font(icon_font(22.0)).color(ACCENT_TEXT));
+                ui.label(RichText::new(kind_glyph(c.job_kind).to_string()).font(icon_font(22.0)).color(ACCENT_TEXT()));
                 ui.vertical(|ui| {
                     ui.spacing_mut().item_spacing.y = 1.0;
-                    ui.label(RichText::new(format!("{} {}", c.kind.verb(), c.job_name)).font(bold(15.0)).color(TEXT));
+                    ui.label(RichText::new(format!("{} {}", c.kind.verb(), c.job_name)).font(bold(15.0)).color(TEXT()));
                     let mut sub = if c.paused { "Paused".to_string() } else { c.phase.clone() };
                     if c.percent >= 0.0 {
                         sub.push_str(&format!(" · {:.0}%", c.percent));
@@ -40,7 +40,7 @@ pub fn running_card(ui: &mut Ui, env: &mut Env, c: &ProgressInfo) {
                     if c.warnings > 0 {
                         sub.push_str(&format!(" · {} warning(s)", c.warnings));
                     }
-                    ui.label(RichText::new(sub).font(font(12.5)).color(MUTED));
+                    ui.label(RichText::new(sub).font(font(12.5)).color(MUTED()));
                 });
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if button_ex(ui, Kind::Secondary, Some(icon::STOP), "Cancel", !c.cancel_requested).clicked() {
@@ -66,7 +66,7 @@ pub fn running_card(ui: &mut Ui, env: &mut Env, c: &ProgressInfo) {
             progress_bar(ui, if c.percent >= 0.0 { c.percent as f32 / 100.0 } else { -1.0 }, 6.0);
             if !c.current_item.is_empty() {
                 ui.add_space(6.0);
-                ui.add(egui::Label::new(RichText::new(&c.current_item).font(font(11.5)).color(FAINT)).truncate());
+                ui.add(egui::Label::new(RichText::new(&c.current_item).font(font(11.5)).color(FAINT())).truncate());
             }
         });
     });
@@ -130,9 +130,9 @@ impl HomePage {
             ui.add_space(12.0);
         } else if !jobs.is_empty() {
             let (g, col, title, text) = if failing.is_empty() {
-                (icon::SHIELD, OK, "All backups up to date".to_string(), "Nothing needs your attention.".to_string())
+                (icon::SHIELD, OK(), "All backups up to date".to_string(), "Nothing needs your attention.".to_string())
             } else {
-                (icon::WARNING, BAD, format!("{} task(s) need attention", failing.len()), failing.iter().map(|j| j.name.as_str()).collect::<Vec<_>>().join(", "))
+                (icon::WARNING, BAD(), format!("{} task(s) need attention", failing.len()), failing.iter().map(|j| j.name.as_str()).collect::<Vec<_>>().join(", "))
             };
             card().show(ui, |ui| {
                 row(ui, Some((g, col)), &title, &text, |ui| {
@@ -147,7 +147,7 @@ impl HomePage {
             if !st.resume_pending.is_empty() && st.current.is_none() {
                 let names: Vec<String> = st.resume_pending.iter().filter_map(|id| jobs.iter().find(|j| &j.id == id)).map(|j| j.name.clone()).collect();
                 if !names.is_empty() {
-                    banner(ui, icon::INFO, ACCENT_TEXT, &format!("{} stopped part-way and will carry on the next time it runs.", names.join(", ")));
+                    banner(ui, icon::INFO, ACCENT_TEXT(), &format!("{} stopped part-way and will carry on the next time it runs.", names.join(", ")));
                     ui.add_space(10.0);
                 }
             }
@@ -158,10 +158,10 @@ impl HomePage {
                 egui::Frame::none().inner_margin(egui::Margin::same(26.0)).show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.vertical_centered(|ui| {
-                        ui.label(RichText::new(icon::SHIELD.to_string()).font(icon_font(34.0)).color(ACCENT_TEXT));
+                        ui.label(RichText::new(icon::SHIELD.to_string()).font(icon_font(34.0)).color(ACCENT_TEXT()));
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Set up your first backup").font(bold(17.0)).color(TEXT));
-                        ui.label(RichText::new("Pick what to protect and where to keep it. It takes a minute.").font(font(13.0)).color(MUTED));
+                        ui.label(RichText::new("Set up your first backup").font(bold(17.0)).color(TEXT()));
+                        ui.label(RichText::new("Pick what to protect and where to keep it. It takes a minute.").font(font(13.0)).color(MUTED()));
                         ui.add_space(10.0);
                         if button_ex(ui, Kind::Primary, Some(icon::ADD), "Add task", true).clicked() {
                             env.fx.push(Effect::NewTask(JobKind::ALL.to_vec()));
@@ -185,7 +185,7 @@ impl HomePage {
                         row_line(ui);
                     }
                     let (when, st) = last_run_text(&history, j);
-                    let col = if !j.enabled { FAINT } else { ACCENT_TEXT };
+                    let col = if !j.enabled { FAINT() } else { ACCENT_TEXT() };
                     let resp = row(ui, Some((kind_glyph(j.kind), col)), &j.name, &task_sub(j), |ui| {
                         if j.kind == JobKind::SyncRealTime {
                             let mut on = j.enabled;
@@ -199,13 +199,13 @@ impl HomePage {
                                 Some(w) if w.watching => format!("Watching · {} copied", group(w.files_copied)),
                                 _ => "Paused".into(),
                             };
-                            ui.label(RichText::new(text).font(font(11.5)).color(MUTED));
+                            ui.label(RichText::new(text).font(font(11.5)).color(MUTED()));
                         } else {
                             let running = running_id.as_deref() == Some(j.id.as_str());
                             if button_ex(ui, Kind::Secondary, Some(icon::PLAY), if running { "Running" } else { "Run" }, !running && j.enabled).clicked() {
                                 env.fx.push(Effect::Run(Action::Call { cmd: "run".into(), data: json!(j.id), done: format!("{} started.", j.name) }));
                             }
-                            ui.label(RichText::new(&when).font(font(11.5)).color(st.map(status_color).unwrap_or(MUTED)));
+                            ui.label(RichText::new(&when).font(font(11.5)).color(st.map(status_color).unwrap_or(MUTED())));
                         }
                     });
                     if resp.double_clicked() {
@@ -223,8 +223,8 @@ impl HomePage {
                         if i > 0 {
                             row_line(ui);
                         }
-                        row(ui, Some((icon::CLOCK, MUTED)), &n.job_name, "", |ui| {
-                            ui.label(RichText::new(fmt_when(n.when)).font(font(12.5)).color(TEXT_SOFT));
+                        row(ui, Some((icon::CLOCK, MUTED())), &n.job_name, "", |ui| {
+                            ui.label(RichText::new(fmt_when(n.when)).font(font(12.5)).color(TEXT_SOFT()));
                         });
                     }
                 });

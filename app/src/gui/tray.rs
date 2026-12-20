@@ -16,8 +16,15 @@ pub const TOAST_H: f32 = 158.0;
 
 static FULL_RECT: Mutex<Option<(i32, i32, i32, i32)>> = Mutex::new(None);
 
+/// The logo drawn at `size` pixels. Small sizes use the bolder version (no arrowhead, thicker
+/// circle) so they stay clear; bigger ones are scaled down from a 512 px master.
 pub fn logo_rgba(size: u32) -> (Vec<u8>, u32, u32) {
-    let img = image::load_from_memory(include_bytes!("../../../assets/flashbackup-256.png")).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
+    let bytes: &[u8] = if size > 0 && size <= 32 {
+        include_bytes!("../../../assets/flashbackup-small-256.png")
+    } else {
+        include_bytes!("../../../assets/flashbackup.png")
+    };
+    let img = image::load_from_memory(bytes).map(|i| i.to_rgba8()).unwrap_or_else(|_| image::RgbaImage::new(1, 1));
     let img = if size > 0 && img.width() != size { image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3) } else { img };
     let (w, h) = img.dimensions();
     (img.into_raw(), w, h)

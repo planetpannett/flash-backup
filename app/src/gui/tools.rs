@@ -117,7 +117,7 @@ impl ToolsPage {
         let Some(items) = self.scan.value.clone() else {
             section(ui, "Junk files");
             card().show(ui, |ui| {
-                row(ui, Some((icon::BROOM, MUTED)), if self.scan.busy() { "Looking for junk files…" } else { "Couldn't look for junk files" }, self.scan.error.as_deref().unwrap_or(""), |_| {});
+                row(ui, Some((icon::BROOM, MUTED())), if self.scan.busy() { "Looking for junk files…" } else { "Couldn't look for junk files" }, self.scan.error.as_deref().unwrap_or(""), |_| {});
             });
             return;
         };
@@ -151,19 +151,19 @@ impl ToolsPage {
                             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                 ui.allocate_ui_with_layout(egui::vec2(80.0, 20.0), Layout::right_to_left(Align::Center), |ui| {
                                     if i.bytes > 0 || i.files > 0 {
-                                        ui.label(RichText::new(fmt_bytes(i.bytes)).font(bold(12.5)).color(TEXT_SOFT));
+                                        ui.label(RichText::new(fmt_bytes(i.bytes)).font(bold(12.5)).color(TEXT_SOFT()));
                                     }
                                 });
                                 ui.with_layout(Layout::top_down(Align::Min), |ui| {
                                     ui.spacing_mut().item_spacing.y = 1.0;
-                                    ui.label(RichText::new(&i.name).font(font(13.5)).color(if i.available { TEXT } else { FAINT }));
+                                    ui.label(RichText::new(&i.name).font(font(13.5)).color(if i.available { TEXT() } else { FAINT() }));
                                     let mut sub = i.description.clone();
                                     if let Some(n) = &i.note {
                                         sub = format!("{sub} {n}");
                                     }
-                                    ui.add(egui::Label::new(RichText::new(sub).font(font(11.5)).color(MUTED)).wrap());
+                                    ui.add(egui::Label::new(RichText::new(sub).font(font(11.5)).color(MUTED())).wrap());
                                     if let Some(w) = &i.warning {
-                                        ui.label(RichText::new(w).font(font(11.5)).color(WARN));
+                                        ui.label(RichText::new(w).font(font(11.5)).color(WARN()));
                                     }
                                 });
                             });
@@ -229,7 +229,7 @@ impl ToolsPage {
                     row_line(ui);
                 }
                 let dir = std::path::Path::new(p).is_dir();
-                row(ui, Some((if dir { icon::FOLDER } else { icon::FILE }, MUTED)), p, "", |ui| {
+                row(ui, Some((if dir { icon::FOLDER } else { icon::FILE }, MUTED())), p, "", |ui| {
                     if icon_button(ui, icon::DELETE, "Take off the list").clicked() {
                         remove = Some(i);
                     }
@@ -358,12 +358,12 @@ impl ToolsPage {
                 (Some(list), _) => {
                     for p in list.iter().rev().take(10) {
                         row_line(ui);
-                        row(ui, Some((icon::POINT, MUTED)), &p.description, &format!("{} · {}", fmt_when(p.created), p.kind), |_| {});
+                        row(ui, Some((icon::POINT, MUTED())), &p.description, &format!("{} · {}", fmt_when(p.created), p.kind), |_| {});
                     }
                 }
                 (_, Some(e)) => {
                     row_line(ui);
-                    row(ui, Some((icon::WARNING, WARN)), "Couldn't list restore points", e, |_| {});
+                    row(ui, Some((icon::WARNING, WARN())), "Couldn't list restore points", e, |_| {});
                 }
                 _ => {}
             }
@@ -381,7 +381,7 @@ impl ToolsPage {
         section(ui, "Windows recovery");
         card().show(ui, |ui| {
             let status = self.recovery.value.clone().unwrap_or_default();
-            row(ui, Some((icon::SHIELD, ACCENT_TEXT)), "Recovery environment", &status, |ui| {
+            row(ui, Some((icon::SHIELD, ACCENT_TEXT())), "Recovery environment", &status, |ui| {
                 if status.to_lowercase().contains("disabled") && button(ui, Kind::Secondary, "Turn it on").clicked() {
                     self.local.start(env.shared, |_| crate::system::enable_recovery().map(|_| json!("The Windows recovery environment is turned on.")));
                     self.recovery = Pending::default();

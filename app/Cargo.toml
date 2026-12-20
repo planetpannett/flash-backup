@@ -18,7 +18,7 @@ tray-icon = "0.19"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", features = ["serde", "clock"] }
-zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate", "chrono"] }
+zip = { version = "9", default-features = false, features = ["aes-crypto", "deflate-flate2-zlib-rs", "chrono"] }
 flate2 = "1"
 crc32fast = "1"
 sha2 = "0.10"

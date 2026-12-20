@@ -92,7 +92,7 @@ impl RestorePage {
         card().show(ui, |ui| {
             egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    ui.label(RichText::new(icon::SEARCH.to_string()).font(icon_font(16.0)).color(MUTED));
+                    ui.label(RichText::new(icon::SEARCH.to_string()).font(icon_font(16.0)).color(MUTED()));
                     let r = text_input(ui, &mut self.find, "Find a file in every backup (part of its name)", ui.available_width() - 110.0);
                     let go = r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
                     if (button_ex(ui, Kind::Secondary, None, if self.found.busy() { "Searching…" } else { "Search" }, !self.found.busy()).clicked() || go) && !self.found.busy() {
@@ -104,20 +104,20 @@ impl RestorePage {
         });
         if let Some(e) = &self.found.error {
             ui.add_space(6.0);
-            banner(ui, icon::WARNING, BAD, e);
+            banner(ui, icon::WARNING, BAD(), e);
         }
         if let Some(res) = self.found.value.clone() {
             section(ui, &format!("{} version(s) found in {} backup(s){}", res.hits.len(), res.backups_searched, if res.truncated { " (showing the first 1,000)" } else { "" }));
             card().show(ui, |ui| {
                 if res.hits.is_empty() {
-                    row(ui, Some((icon::INFO, MUTED)), "Nothing found", "Try fewer letters.", |_| {});
+                    row(ui, Some((icon::INFO, MUTED())), "Nothing found", "Try fewer letters.", |_| {});
                 }
                 for (i, h) in res.hits.iter().take(200).enumerate() {
                     if i > 0 {
                         row_line(ui);
                     }
                     let sub = format!("{} · {} · {} · saved {}", h.job_name, fmt_bytes(h.size), if h.original_path.is_empty() { &h.entry_path } else { &h.original_path }, fmt_when(h.backup_time));
-                    row(ui, Some((icon::FILE, MUTED)), &h.name, &sub, |ui| {
+                    row(ui, Some((icon::FILE, MUTED())), &h.name, &sub, |ui| {
                         if button(ui, Kind::Secondary, "Restore").clicked() {
                             env.fx.push(Effect::Confirm(Confirm {
                                 title: format!("Restore {}?", h.name),
@@ -147,7 +147,7 @@ impl RestorePage {
         if backups.is_empty() {
             section(ui, "Backups");
             card().show(ui, |ui| {
-                row(ui, Some((icon::INFO, MUTED)), "No backups yet", "Backups appear here once a backup task has run.", |_| {});
+                row(ui, Some((icon::INFO, MUTED())), "No backups yet", "Backups appear here once a backup task has run.", |_| {});
             });
             return;
         }
@@ -183,12 +183,12 @@ impl RestorePage {
                 if b.status == RunStatus::Partial {
                     sub = format!("Stopped part-way · {sub}");
                 }
-                let resp = row(ui, Some((if selected { icon::CHECK } else { kind_glyph(b.job_kind) }, if selected { ACCENT_TEXT } else { MUTED })), &fmt_when(Some(b.started)), &sub, |ui| {
+                let resp = row(ui, Some((if selected { icon::CHECK } else { kind_glyph(b.job_kind) }, if selected { ACCENT_TEXT() } else { MUTED() })), &fmt_when(Some(b.started)), &sub, |ui| {
                     if b.encrypted {
-                        badge(ui, "Encrypted", ACCENT_TEXT);
+                        badge(ui, "Encrypted", ACCENT_TEXT());
                     }
                     if !b.backup_type.is_empty() {
-                        badge(ui, &b.backup_type, if b.backup_type == "Full" { OK } else { MUTED });
+                        badge(ui, &b.backup_type, if b.backup_type == "Full" { OK() } else { MUTED() });
                     }
                 });
                 if resp.clicked() {
@@ -206,7 +206,7 @@ impl RestorePage {
         } else {
             section(ui, "System image");
             card().show(ui, |ui| {
-                row(ui, Some((icon::WINDOWS, ACCENT_TEXT)), "Restore it from the Windows recovery screens", "Settings → System → Recovery → Advanced start-up → Troubleshoot → System Image Recovery. You can also open it to copy single files.", |ui| {
+                row(ui, Some((icon::WINDOWS, ACCENT_TEXT())), "Restore it from the Windows recovery screens", "Settings → System → Recovery → Advanced start-up → Troubleshoot → System Image Recovery. You can also open it to copy single files.", |ui| {
                     if button_ex(ui, Kind::Secondary, None, if self.mount.busy() { "Opening…" } else { "Open" }, !self.mount.busy()).clicked() {
                         let id = b.id.clone();
                         self.mount.start(env.shared, move |c| c.get("image.mount", json!({ "backupId": id, "partitionIndex": -1 })));
@@ -274,7 +274,7 @@ impl RestorePage {
                     for part in folder.trim_end_matches('/').split('/').filter(|p| !p.is_empty()) {
                         acc.push_str(part);
                         acc.push('/');
-                        ui.label(RichText::new(icon::CHEVRON_RIGHT.to_string()).font(icon_font(9.0)).color(FAINT));
+                        ui.label(RichText::new(icon::CHEVRON_RIGHT.to_string()).font(icon_font(9.0)).color(FAINT()));
                         if ui.link(RichText::new(part).font(font(13.0))).clicked() {
                             self.folder = acc.clone();
                         }
@@ -288,7 +288,7 @@ impl RestorePage {
             let (value, busy, error) = (self.browse.value.clone(), self.browse.busy(), self.browse.error.clone());
             match (&value, busy, &error) {
                 (_, _, Some(e)) => {
-                    row(ui, Some((icon::ERROR, BAD)), "Couldn't open this backup", e, |_| {});
+                    row(ui, Some((icon::ERROR, BAD())), "Couldn't open this backup", e, |_| {});
                 }
                 (None, true, _) => {
                     row(ui, None, "Reading the backup…", "", |_| {});
@@ -296,7 +296,7 @@ impl RestorePage {
                 (Some(res), _, _) => {
                     let items = res.items.clone();
                     if items.is_empty() {
-                        row(ui, Some((icon::INFO, MUTED)), "Empty", "", |_| {});
+                        row(ui, Some((icon::INFO, MUTED())), "Empty", "", |_| {});
                     }
                     for (i, n) in items.iter().take(800).enumerate() {
                         if i > 0 {
@@ -319,8 +319,8 @@ impl RestorePage {
                                         self.selected.remove(&n.path);
                                     }
                                 }
-                                ui.label(RichText::new(if n.is_folder { icon::FOLDER } else { icon::FILE }.to_string()).font(icon_font(15.0)).color(if n.is_folder { WARN } else { MUTED }));
-                                let name = ui.add(egui::Label::new(RichText::new(&shown).font(font(13.5)).color(TEXT)).truncate().sense(egui::Sense::click()));
+                                ui.label(RichText::new(if n.is_folder { icon::FOLDER } else { icon::FILE }.to_string()).font(icon_font(15.0)).color(if n.is_folder { WARN() } else { MUTED() }));
+                                let name = ui.add(egui::Label::new(RichText::new(&shown).font(font(13.5)).color(TEXT())).truncate().sense(egui::Sense::click()));
                                 if n.is_folder && name.clicked() {
                                     self.folder = n.path.clone();
                                     self.filter.clear();
@@ -329,14 +329,14 @@ impl RestorePage {
                                     if !n.is_folder && icon_button(ui, icon::EYE, "Preview").clicked() {
                                         self.open_preview(env, &b.id, &n.path);
                                     }
-                                    ui.label(RichText::new(sub).font(font(11.5)).color(FAINT));
+                                    ui.label(RichText::new(sub).font(font(11.5)).color(FAINT()));
                                 });
                             });
                         });
                     }
                     if res.truncated {
                         row_line(ui);
-                        row(ui, Some((icon::INFO, MUTED)), "Showing the first part of the list", "Use the filter to find what you're after.", |_| {});
+                        row(ui, Some((icon::INFO, MUTED())), "Showing the first part of the list", "Use the filter to find what you're after.", |_| {});
                     }
                 }
                 _ => {}
@@ -436,7 +436,7 @@ impl RestorePage {
                     row_line(ui);
                 }
                 let sub = format!("{} · {} used{}", fmt_bytes(p.length), fmt_bytes(p.used_bytes), if p.file_system.is_empty() { String::new() } else { format!(" · {}", p.file_system) });
-                row(ui, Some((icon::DRIVE, ACCENT_TEXT)), &p.title(), &sub, |ui| {
+                row(ui, Some((icon::DRIVE, ACCENT_TEXT())), &p.title(), &sub, |ui| {
                     if !p.file_system.is_empty() && button_ex(ui, Kind::Secondary, Some(icon::OPEN), "Open", !self.mount.busy()).clicked() {
                         let (id, idx) = (b.id.clone(), p.index);
                         self.mount.start(env.shared, move |c| c.get("image.mount", json!({ "backupId": id, "partitionIndex": idx })));
@@ -532,7 +532,7 @@ impl RestorePage {
                     ui.label("Loading…");
                 }
                 (_, _, Some(e)) => {
-                    banner(ui, icon::WARNING, BAD, e);
+                    banner(ui, icon::WARNING, BAD(), e);
                 }
                 (Some(p), _, _) => {
                     if let Some(t) = &self.preview_tex {

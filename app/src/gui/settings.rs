@@ -5,6 +5,7 @@ use egui::{RichText, Ui};
 use serde_json::Value;
 
 use super::state::Pending;
+use super::theme;
 use super::theme::*;
 use super::{Action, Confirm, Effect, Env};
 use crate::model::*;
@@ -118,9 +119,9 @@ impl SettingsPage {
         let state = self.service_state.value.clone().flatten();
         card().show(ui, |ui| {
             let (title, sub, color) = if installed {
-                ("Installed", format!("Tasks run even when nobody is signed in{}.", state.as_deref().map(|s| format!(" · {s}")).unwrap_or_default()), OK)
+                ("Installed", format!("Tasks run even when nobody is signed in{}.", state.as_deref().map(|s| format!(" · {s}")).unwrap_or_default()), OK())
             } else {
-                ("Not installed", "Tasks only run while this app is open (it can stay in the tray).".to_string(), WARN)
+                ("Not installed", "Tasks only run while this app is open (it can stay in the tray).".to_string(), WARN())
             };
             row(ui, Some((icon::SHIELD, color)), title, &sub, |ui| {
                 if installed {
@@ -159,6 +160,14 @@ impl SettingsPage {
         let mut changed = false;
         card().show(ui, |ui| {
             let s = self.app.as_mut().unwrap();
+            let before = s.theme;
+            setting(ui, "Appearance", "Auto follows Windows' light or dark setting.", |ui| {
+                changed |= segmented(ui, &mut s.theme, &[(ThemeMode::Auto, "Auto"), (ThemeMode::Light, "Light"), (ThemeMode::Dark, "Dark")]);
+            });
+            if s.theme != before {
+                theme::apply_appearance(ui.ctx(), s.theme);
+            }
+            row_line(ui);
             setting(ui, "Keep running in the tray", "Closing the window hides it to the tray instead of exiting.", |ui| {
                 changed |= switch(ui, &mut s.minimize_to_tray).changed();
             });
@@ -180,8 +189,8 @@ impl SettingsPage {
         let mut changed = false;
         card().show(ui, |ui| {
             let (title, sub, glyph, color) = match (&up.available, &up.ready_file) {
-                (Some(v), Some(_)) => (format!("Version {v} is ready to install"), format!("You have {version}. {}", if up.release_date.is_empty() { String::new() } else { format!("Released {}.", up.release_date) }), icon::DOWNLOAD, ACCENT_TEXT),
-                (Some(v), None) => (format!("Version {v} is available"), if up.downloading { "Downloading…".to_string() } else { format!("You have {version}.") }, icon::DOWNLOAD, ACCENT_TEXT),
+                (Some(v), Some(_)) => (format!("Version {v} is ready to install"), format!("You have {version}. {}", if up.release_date.is_empty() { String::new() } else { format!("Released {}.", up.release_date) }), icon::DOWNLOAD, ACCENT_TEXT()),
+                (Some(v), None) => (format!("Version {v} is available"), if up.downloading { "Downloading…".to_string() } else { format!("You have {version}.") }, icon::DOWNLOAD, ACCENT_TEXT()),
                 _ => (
                     format!("Flash Backup {version}"),
                     match (&up.last_error, up.last_checked) {
@@ -190,7 +199,7 @@ impl SettingsPage {
                         _ => "Not checked yet".into(),
                     },
                     icon::DONE,
-                    OK,
+                    OK(),
                 ),
             };
             row(ui, Some((glyph, color)), &title, &sub, |ui| {
@@ -215,9 +224,9 @@ impl SettingsPage {
             if up.available.is_some() && !up.release_notes.trim().is_empty() {
                 row_line(ui);
                 egui::Frame::none().inner_margin(egui::Margin::symmetric(16.0, 10.0)).show(ui, |ui| {
-                    ui.label(RichText::new("What's new").font(bold(13.0)).color(TEXT));
+                    ui.label(RichText::new("What's new").font(bold(13.0)).color(TEXT()));
                     egui::ScrollArea::vertical().id_salt("notes").max_height(140.0).show(ui, |ui| {
-                        ui.add(egui::Label::new(RichText::new(up.release_notes.trim()).font(font(12.5)).color(TEXT_SOFT)).wrap());
+                        ui.add(egui::Label::new(RichText::new(up.release_notes.trim()).font(font(12.5)).color(TEXT_SOFT())).wrap());
                     });
                 });
             }
@@ -252,7 +261,7 @@ impl SettingsPage {
                     0 => "Full speed".to_string(),
                     100 => "Gentlest".to_string(),
                     t => format!("{t}%"),
-                }).font(font(12.5)).color(MUTED));
+                }).font(font(12.5)).color(MUTED()));
                 changed |= ui.add(egui::Slider::new(&mut s.throttle, 0..=100).show_value(false)).changed();
             });
             row_line(ui);
@@ -299,7 +308,7 @@ impl SettingsPage {
                 });
                 if let Some(u) = &url {
                     row_line(ui);
-                    row(ui, Some((icon::PHONE, ACCENT_TEXT)), u, "Open this on a phone on the same Wi-Fi.", |ui| {
+                    row(ui, Some((icon::PHONE, ACCENT_TEXT())), u, "Open this on a phone on the same Wi-Fi.", |ui| {
                         if button(ui, Kind::Secondary, "Open").clicked() {
                             crate::win::open(u);
                         }
@@ -319,7 +328,7 @@ impl SettingsPage {
         section(ui, "Notifications");
         let Some(n) = self.notify_edit.as_mut() else {
             card().show(ui, |ui| {
-                row(ui, Some((icon::BELL, MUTED)), if self.notify.busy() { "Loading…" } else { "Couldn't load the notification settings" }, self.notify.error.as_deref().unwrap_or(""), |_| {});
+                row(ui, Some((icon::BELL, MUTED())), if self.notify.busy() { "Loading…" } else { "Couldn't load the notification settings" }, self.notify.error.as_deref().unwrap_or(""), |_| {});
             });
             return;
         };
@@ -513,7 +522,7 @@ impl SettingsPage {
             });
             row_line(ui);
             let mode = env.status().map(|s| s.mode).unwrap_or_default();
-            row(ui, Some((icon::INFO, MUTED)), &format!("Flash Backup {}", env!("CARGO_PKG_VERSION")), &format!("{} · {}", if mode == "Service" { "Tasks run in the background service" } else { "Tasks run in this app" }, if is_portable() { "portable copy" } else { "installed" }), |ui| {
+            row(ui, Some((icon::INFO, MUTED())), &format!("Flash Backup {}", env!("CARGO_PKG_VERSION")), &format!("{} · {}", if mode == "Service" { "Tasks run in the background service" } else { "Tasks run in this app" }, if is_portable() { "portable copy" } else { "installed" }), |ui| {
                 if ui.link(RichText::new("GitHub").font(font(12.5))).clicked() {
                     crate::win::open(&format!("https://github.com/{GITHUB_REPO}"));
                 }

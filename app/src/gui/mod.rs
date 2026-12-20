@@ -154,6 +154,8 @@ struct App {
     calls: Vec<(Pending<Value>, String)>,
     update_banner_hidden: Option<String>,
     really_close: bool,
+    /// When Auto appearance last looked at Windows' light/dark setting.
+    appearance_checked: Option<std::time::Instant>,
 }
 
 pub fn run(start_hidden: bool) {
@@ -236,6 +238,7 @@ impl App {
             calls: vec![],
             update_banner_hidden: None,
             really_close: false,
+            appearance_checked: None,
         }
     }
 
@@ -354,7 +357,7 @@ impl App {
     fn title_bar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("title")
             .exact_height(44.0)
-            .frame(egui::Frame::none().fill(SIDEBAR).stroke(Stroke::new(1.0_f32, rgb_line())))
+            .frame(egui::Frame::none().fill(SIDEBAR()).stroke(Stroke::new(1.0_f32, rgb_line())))
             .show(ctx, |ui| {
                 let rect = ui.max_rect();
                 let drag = ui.interact(rect, ui.id().with("drag"), Sense::click_and_drag());
@@ -370,7 +373,7 @@ impl App {
                         ui.add_space(14.0);
                         logo(ui, self.logo.as_ref(), 28.0);
                         ui.add_space(4.0);
-                        ui.label(RichText::new("Flash Backup").font(font(13.5)).color(TEXT));
+                        ui.label(RichText::new("Flash Backup").font(font(13.5)).color(TEXT()));
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             ui.spacing_mut().item_spacing.x = 0.0;
                             if caption_button(ui, icon::CLOSE, true).clicked() {
@@ -415,13 +418,13 @@ impl App {
 
     fn sidebar(&mut self, ctx: &egui::Context) {
         let status = self.shared.status();
-        egui::SidePanel::left("nav").exact_width(200.0).resizable(false).frame(egui::Frame::none().fill(SIDEBAR).inner_margin(egui::Margin::symmetric(8.0, 14.0))).show(ctx, |ui| {
+        egui::SidePanel::left("nav").exact_width(200.0).resizable(false).frame(egui::Frame::none().fill(SIDEBAR()).inner_margin(egui::Margin::symmetric(8.0, 14.0))).show(ctx, |ui| {
             let update_ready = status.as_ref().map(|s| s.update.ready_file.is_some()).unwrap_or(false);
             let syncing = status.as_ref().map(|s| s.real_time.iter().any(|r| r.watching)).unwrap_or(false);
             for p in Page::ALL {
                 let dot = match p {
-                    Page::Settings if update_ready => Some(ACCENT),
-                    Page::Sync if syncing => Some(OK),
+                    Page::Settings if update_ready => Some(ACCENT()),
+                    Page::Sync if syncing => Some(OK()),
                     _ => None,
                 };
                 if nav_item(ui, p.glyph(), p.label(), self.page == p, dot).clicked() {
@@ -441,24 +444,24 @@ impl App {
                 };
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
-                    ui.label(RichText::new(ver).font(font(11.5)).color(FAINT));
+                    ui.label(RichText::new(ver).font(font(11.5)).color(FAINT()));
                 });
                 let (text, color) = if !connected {
-                    ("Connecting…", WARN)
+                    ("Connecting…", WARN())
                 } else if self.shared.is_local() {
-                    ("Running in this app", OK)
+                    ("Running in this app", OK())
                 } else {
-                    ("Service running", OK)
+                    ("Service running", OK())
                 };
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                     ui.painter().circle_filled(r.center(), 4.0, color);
-                    ui.label(RichText::new(text).font(font(12.5)).color(TEXT));
+                    ui.label(RichText::new(text).font(font(12.5)).color(TEXT()));
                 });
                 ui.add_space(6.0);
                 let r = ui.available_rect_before_wrap();
-                ui.painter().hline(r.x_range().shrink(6.0), r.bottom(), Stroke::new(1.0_f32, LINE_SOFT));
+                ui.painter().hline(r.x_range().shrink(6.0), r.bottom(), Stroke::new(1.0_f32, LINE_SOFT()));
             });
         });
     }
@@ -470,7 +473,7 @@ impl App {
         // Footer buttons for the page.
         let footer = matches!(self.page, Page::Home | Page::Backup | Page::Sync) && self.editor.is_none();
         if footer {
-            egui::TopBottomPanel::bottom("footer").exact_height(56.0).frame(egui::Frame::none().fill(SIDEBAR).inner_margin(egui::Margin::symmetric(18.0, 12.0))).show(ctx, |ui| {
+            egui::TopBottomPanel::bottom("footer").exact_height(56.0).frame(egui::Frame::none().fill(SIDEBAR()).inner_margin(egui::Margin::symmetric(18.0, 12.0))).show(ctx, |ui| {
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     let backups: Vec<JobKind> = JobKind::ALL.iter().copied().filter(|k| !k.is_sync()).collect();
                     let syncs: Vec<JobKind> = JobKind::ALL.iter().copied().filter(|k| k.is_sync()).collect();
@@ -502,15 +505,15 @@ impl App {
             });
         }
 
-        egui::CentralPanel::default().frame(egui::Frame::none().fill(CONTENT)).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::none().fill(CONTENT())).show(ctx, |ui| {
             // Update banner on every page until installed.
             if let Some(st) = self.shared.status() {
                 if let (Some(v), true) = (&st.update.available, st.update.ready_file.is_some()) {
                     if self.update_banner_hidden.as_deref() != Some(v.as_str()) {
-                        egui::Frame::none().fill(ACCENT_SOFT).stroke(Stroke::new(1.0_f32, ACCENT_SOFT_LINE)).inner_margin(egui::Margin::symmetric(22.0, 9.0)).show(ui, |ui| {
+                        egui::Frame::none().fill(ACCENT_SOFT()).stroke(Stroke::new(1.0_f32, ACCENT_SOFT_LINE())).inner_margin(egui::Margin::symmetric(22.0, 9.0)).show(ui, |ui| {
                             ui.set_width(ui.available_width());
                             ui.horizontal(|ui| {
-                                ui.label(RichText::new(icon::DOWNLOAD.to_string()).font(icon_font(16.0)).color(ACCENT_TEXT));
+                                ui.label(RichText::new(icon::DOWNLOAD.to_string()).font(icon_font(16.0)).color(ACCENT_TEXT()));
                                 ui.label(RichText::new(format!("Version {v} is downloaded and ready to install.")).font(font(13.0)).color(rgb_text_on_accent()));
                                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                                     if icon_button(ui, icon::CLOSE, "Hide until the next update").clicked() {
@@ -583,10 +586,10 @@ impl App {
         } else {
             *self.shared.toast_hide_at.lock().unwrap() = None;
         }
-        egui::CentralPanel::default().frame(egui::Frame::none().fill(CARD).stroke(Stroke::new(1.0_f32, rgb_line())).inner_margin(egui::Margin::symmetric(16.0, 12.0))).show(ctx, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::none().fill(CARD()).stroke(Stroke::new(1.0_f32, rgb_line())).inner_margin(egui::Margin::symmetric(16.0, 12.0))).show(ctx, |ui| {
             ui.horizontal(|ui| {
                 logo(ui, self.logo.as_ref(), 22.0);
-                ui.label(RichText::new("Flash Backup").font(font(12.0)).color(MUTED));
+                ui.label(RichText::new("Flash Backup").font(font(12.0)).color(MUTED()));
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                     if icon_button(ui, icon::CLOSE, "Hide").clicked() {
                         if let Some(c) = &current {
@@ -598,10 +601,10 @@ impl App {
             });
             ui.add_space(4.0);
             if let Some(c) = &current {
-                ui.label(RichText::new(format!("{} {}", c.kind.verb(), c.job_name)).font(bold(14.0)).color(TEXT));
+                ui.label(RichText::new(format!("{} {}", c.kind.verb(), c.job_name)).font(bold(14.0)).color(TEXT()));
                 let pct = if c.percent >= 0.0 { format!(" · {:.0}%", c.percent) } else { String::new() };
                 let rate = if c.bytes_per_second > 0.0 { format!(" · {}", fmt_rate(c.bytes_per_second)) } else { String::new() };
-                ui.add(egui::Label::new(RichText::new(format!("{}{pct}{rate}", if c.paused { "Paused" } else { &c.phase })).font(font(12.0)).color(MUTED)).truncate());
+                ui.add(egui::Label::new(RichText::new(format!("{}{pct}{rate}", if c.paused { "Paused" } else { &c.phase })).font(font(12.0)).color(MUTED())).truncate());
                 ui.add_space(6.0);
                 progress_bar(ui, if c.percent >= 0.0 { c.percent as f32 / 100.0 } else { -1.0 }, 6.0);
                 ui.add_space(8.0);
@@ -619,8 +622,8 @@ impl App {
                     }
                 });
             } else if let (Some(v), None) = (&update, &finished) {
-                ui.label(RichText::new(format!("Update ready: version {v}")).font(bold(14.0)).color(TEXT));
-                ui.add(egui::Label::new(RichText::new("Downloaded in the background. Installing takes a few seconds and keeps all your tasks.").font(font(12.0)).color(MUTED)).wrap());
+                ui.label(RichText::new(format!("Update ready: version {v}")).font(bold(14.0)).color(TEXT()));
+                ui.add(egui::Label::new(RichText::new("Downloaded in the background. Installing takes a few seconds and keeps all your tasks.").font(font(12.0)).color(MUTED())).wrap());
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if button(ui, Kind::Primary, "Install now").clicked() {
@@ -636,16 +639,16 @@ impl App {
                 });
             } else if let Some(r) = &finished {
                 let (g, col) = match r.status {
-                    RunStatus::Succeeded => (icon::DONE, OK),
-                    RunStatus::Failed => (icon::ERROR, BAD),
-                    RunStatus::Cancelled => (icon::INFO, MUTED),
-                    _ => (icon::WARNING, WARN),
+                    RunStatus::Succeeded => (icon::DONE, OK()),
+                    RunStatus::Failed => (icon::ERROR, BAD()),
+                    RunStatus::Cancelled => (icon::INFO, MUTED()),
+                    _ => (icon::WARNING, WARN()),
                 };
                 ui.horizontal(|ui| {
                     ui.label(RichText::new(g.to_string()).font(icon_font(16.0)).color(col));
-                    ui.label(RichText::new(format!("{} {}: {}", r.kind.noun(), r.status.label().to_lowercase(), r.display_name())).font(bold(14.0)).color(TEXT));
+                    ui.label(RichText::new(format!("{} {}: {}", r.kind.noun(), r.status.label().to_lowercase(), r.display_name())).font(bold(14.0)).color(TEXT()));
                 });
-                ui.add(egui::Label::new(RichText::new(&r.message).font(font(12.0)).color(MUTED)).wrap());
+                ui.add(egui::Label::new(RichText::new(&r.message).font(font(12.0)).color(MUTED())).wrap());
                 ui.add_space(6.0);
                 ui.horizontal(|ui| {
                     if button(ui, Kind::Secondary, "Open").clicked() {
@@ -659,7 +662,7 @@ impl App {
                     }
                 });
             } else {
-                ui.label(RichText::new("Nothing is running.").font(font(13.0)).color(MUTED));
+                ui.label(RichText::new("Nothing is running.").font(font(13.0)).color(MUTED()));
             }
         });
         self.apply(fx);
@@ -706,7 +709,7 @@ impl App {
         if let Some(mut c) = self.confirm.clone() {
             let mut result = None;
             modal(ctx, "confirm", &c.title, 460.0, |ui| {
-                ui.add(egui::Label::new(RichText::new(&c.text).font(font(13.5)).color(TEXT_SOFT)).wrap());
+                ui.add(egui::Label::new(RichText::new(&c.text).font(font(13.5)).color(TEXT_SOFT())).wrap());
                 if let Some((label, value)) = &mut c.tick {
                     ui.add_space(8.0);
                     checkbox(ui, value, label);
@@ -743,10 +746,10 @@ impl App {
         egui::Area::new(egui::Id::new("notices")).order(egui::Order::Tooltip).anchor(Align2::CENTER_BOTTOM, vec2(100.0, -70.0)).show(ctx, |ui| {
             ui.set_max_width((screen.width() - 260.0).clamp(300.0, 640.0));
             for n in &self.notices {
-                egui::Frame::none().fill(if n.ok { rgb_notice() } else { BAD_SOFT }).stroke(Stroke::new(1.0_f32, if n.ok { ACCENT_SOFT_LINE } else { BAD.gamma_multiply(0.5) })).rounding(Rounding::same(8.0)).inner_margin(egui::Margin::symmetric(14.0, 10.0)).shadow(egui::epaint::Shadow { offset: vec2(0.0, 4.0), blur: 14.0, spread: 0.0, color: Color32::from_black_alpha(110) }).show(ui, |ui| {
+                egui::Frame::none().fill(if n.ok { rgb_notice() } else { BAD_SOFT() }).stroke(Stroke::new(1.0_f32, if n.ok { ACCENT_SOFT_LINE() } else { BAD().gamma_multiply(0.5) })).rounding(Rounding::same(8.0)).inner_margin(egui::Margin::symmetric(14.0, 10.0)).shadow(egui::epaint::Shadow { offset: vec2(0.0, 4.0), blur: 14.0, spread: 0.0, color: Color32::from_black_alpha(110) }).show(ui, |ui| {
                     ui.horizontal(|ui| {
-                        ui.label(RichText::new(if n.ok { icon::DONE } else { icon::WARNING }.to_string()).font(icon_font(15.0)).color(if n.ok { ACCENT_TEXT } else { BAD }));
-                        ui.add(egui::Label::new(RichText::new(&n.text).font(font(13.0)).color(TEXT)).wrap());
+                        ui.label(RichText::new(if n.ok { icon::DONE } else { icon::WARNING }.to_string()).font(icon_font(15.0)).color(if n.ok { ACCENT_TEXT() } else { BAD() }));
+                        ui.add(egui::Label::new(RichText::new(&n.text).font(font(13.0)).color(TEXT())).wrap());
                     });
                 });
                 ui.add_space(6.0);
@@ -787,10 +790,19 @@ impl App {
 
 impl eframe::App for App {
     fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
-        Color32::from_rgb(0x1F, 0x1F, 0x1F).to_normalized_gamma_f32()
+        theme::pal().window.to_normalized_gamma_f32()
     }
 
     fn update(&mut self, ctx: &egui::Context, _frame: &mut eframe::Frame) {
+        // Light/dark: apply the setting, and with Auto follow Windows when it changes.
+        let mode = self.shared.settings.lock().unwrap().theme;
+        if self.appearance_checked.map(|t| t.elapsed().as_secs_f32() > 2.0).unwrap_or(true) {
+            self.appearance_checked = Some(std::time::Instant::now());
+            theme::apply_appearance(ctx, mode);
+            if mode == crate::model::ThemeMode::Auto {
+                ctx.request_repaint_after(std::time::Duration::from_secs(3));
+            }
+        }
         // Closing from the taskbar or Alt+F4 goes to the tray instead.
         if ctx.input(|i| i.viewport().close_requested()) && !self.really_close {
             ctx.send_viewport_cmd(ViewportCommand::CancelClose);
@@ -825,23 +837,23 @@ impl eframe::App for App {
 // ------------------------------------------------------------------ small pieces
 
 fn rgb_line() -> Color32 {
-    Color32::from_rgb(0x2A, 0x2A, 0x2A)
+    theme::pal().title_line
 }
 
 fn rgb_notice() -> Color32 {
-    Color32::from_rgb(0x1E, 0x2B, 0x45)
+    theme::pal().notice
 }
 
 fn rgb_text_on_accent() -> Color32 {
-    Color32::from_rgb(0xDC, 0xE8, 0xFF)
+    if theme::is_light() { theme::pal().accent_text } else { Color32::from_rgb(0xDC, 0xE8, 0xFF) }
 }
 
 fn caption_button(ui: &mut egui::Ui, glyph: char, close: bool) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(46.0, 44.0), Sense::click());
     if resp.hovered() {
-        ui.painter().rect_filled(rect, Rounding::ZERO, if close { CLOSE_RED } else { BUTTON_HOVER });
+        ui.painter().rect_filled(rect, Rounding::ZERO, if close { CLOSE_RED() } else { BUTTON_HOVER() });
     }
-    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon_font(10.0), if resp.hovered() { TEXT } else { MUTED });
+    ui.painter().text(rect.center(), Align2::CENTER_CENTER, glyph, icon_font(10.0), if resp.hovered() { TEXT() } else { MUTED() });
     resp
 }
 
@@ -849,13 +861,13 @@ fn nav_item(ui: &mut egui::Ui, glyph: char, label: &str, selected: bool, dot: Op
     let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
     let p = ui.painter();
     if selected || resp.hovered() {
-        p.rect_filled(rect, Rounding::same(6.0), if selected { SELECTED } else { Color32::from_rgb(0x26, 0x26, 0x26) });
+        p.rect_filled(rect, Rounding::same(6.0), if selected { SELECTED() } else { theme::pal().tile });
     }
     if selected {
-        p.rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 9.0), vec2(3.0, rect.height() - 18.0)), Rounding::same(2.0), ACCENT);
+        p.rect_filled(Rect::from_min_size(pos2(rect.left(), rect.top() + 9.0), vec2(3.0, rect.height() - 18.0)), Rounding::same(2.0), ACCENT());
     }
-    let fg = if selected { TEXT } else { TEXT_SOFT };
-    p.text(pos2(rect.left() + 26.0, rect.center().y), Align2::CENTER_CENTER, glyph, icon_font(16.0), if selected { TEXT } else { MUTED });
+    let fg = if selected { TEXT() } else { TEXT_SOFT() };
+    p.text(pos2(rect.left() + 26.0, rect.center().y), Align2::CENTER_CENTER, glyph, icon_font(16.0), if selected { TEXT() } else { MUTED() });
     p.text(pos2(rect.left() + 44.0, rect.center().y), Align2::LEFT_CENTER, label, font(13.5), fg);
     if let Some(c) = dot {
         p.circle_filled(pos2(rect.right() - 14.0, rect.center().y), 3.5, c);
@@ -880,9 +892,9 @@ pub fn modal(ctx: &egui::Context, id: &str, title: &str, width: f32, body: impl 
         .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
         .min_width(width)
         .max_width(width)
-        .frame(egui::Frame::none().fill(CARD).stroke(Stroke::new(1.0_f32, LINE)).rounding(Rounding::same(10.0)).inner_margin(egui::Margin::same(20.0)))
+        .frame(egui::Frame::none().fill(CARD()).stroke(Stroke::new(1.0_f32, LINE())).rounding(Rounding::same(10.0)).inner_margin(egui::Margin::same(20.0)))
         .show(ctx, |ui| {
-            ui.label(RichText::new(title).font(bold(17.0)).color(TEXT));
+            ui.label(RichText::new(title).font(bold(17.0)).color(TEXT()));
             ui.add_space(10.0);
             body(ui);
         });
@@ -923,10 +935,10 @@ pub fn kind_blurb(k: JobKind) -> &'static str {
 fn kind_tile(ui: &mut egui::Ui, k: JobKind) -> egui::Response {
     let (rect, resp) = ui.allocate_exact_size(vec2(280.0, 58.0), Sense::click());
     let p = ui.painter();
-    p.rect(rect, Rounding::same(8.0), if resp.hovered() { CARD_HOVER } else { Color32::from_rgb(0x26, 0x26, 0x26) }, Stroke::new(1.0_f32, if resp.hovered() { ACCENT_SOFT_LINE } else { LINE }));
-    p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::CENTER_CENTER, kind_glyph(k), icon_font(20.0), ACCENT_TEXT);
-    p.text(pos2(rect.left() + 48.0, rect.top() + 19.0), Align2::LEFT_CENTER, k.label(), font(14.0), TEXT);
-    p.text(pos2(rect.left() + 48.0, rect.top() + 39.0), Align2::LEFT_CENTER, kind_blurb(k), font(11.5), FAINT);
+    p.rect(rect, Rounding::same(8.0), if resp.hovered() { CARD_HOVER() } else { theme::pal().tile }, Stroke::new(1.0_f32, if resp.hovered() { ACCENT_SOFT_LINE() } else { LINE() }));
+    p.text(pos2(rect.left() + 24.0, rect.center().y), Align2::CENTER_CENTER, kind_glyph(k), icon_font(20.0), ACCENT_TEXT());
+    p.text(pos2(rect.left() + 48.0, rect.top() + 19.0), Align2::LEFT_CENTER, k.label(), font(14.0), TEXT());
+    p.text(pos2(rect.left() + 48.0, rect.top() + 39.0), Align2::LEFT_CENTER, kind_blurb(k), font(11.5), FAINT());
     resp.on_hover_cursor(CursorIcon::PointingHand)
 }
 

@@ -29,7 +29,7 @@ impl TasksPage {
         }
         if jobs.is_empty() {
             card().show(ui, |ui| {
-                row(ui, Some((icon::ADD, ACCENT_TEXT)), if sync { "No syncs yet" } else { "No backups yet" }, "Use the button below to add one.", |_| {});
+                row(ui, Some((icon::ADD, ACCENT_TEXT())), if sync { "No syncs yet" } else { "No backups yet" }, "Use the button below to add one.", |_| {});
             });
             return;
         }
@@ -55,7 +55,7 @@ impl TasksPage {
                     }
                     let (when, st) = last_run_text(&history, j);
                     let is_running = running.as_deref() == Some(j.id.as_str());
-                    let resp = row(ui, Some((kind_glyph(j.kind), if j.enabled { ACCENT_TEXT } else { FAINT })), &j.name, &task_sub(j), |ui| {
+                    let resp = row(ui, Some((kind_glyph(j.kind), if j.enabled { ACCENT_TEXT() } else { FAINT() })), &j.name, &task_sub(j), |ui| {
                         if icon_button(ui, icon::DELETE, "Delete this task").clicked() {
                             env.fx.push(Effect::Confirm(Confirm {
                                 title: format!("Delete \"{}\"?", j.name),
@@ -83,9 +83,9 @@ impl TasksPage {
                         // A fixed-width column, so the task's name keeps the rest of the row.
                         ui.allocate_ui_with_layout(egui::vec2(120.0, 34.0), egui::Layout::top_down(egui::Align::Max), |ui| {
                             ui.spacing_mut().item_spacing.y = 0.0;
-                            ui.label(RichText::new(&when).font(font(11.5)).color(st.map(status_color).unwrap_or(MUTED)));
+                            ui.label(RichText::new(&when).font(font(11.5)).color(st.map(status_color).unwrap_or(MUTED())));
                             if let Some(s) = st {
-                                ui.label(RichText::new(s.label()).font(font(11.0)).color(FAINT));
+                                ui.label(RichText::new(s.label()).font(font(11.0)).color(FAINT()));
                             }
                         });
                     });
