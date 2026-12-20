@@ -1041,7 +1041,7 @@ mod tests {
 
     fn ctx() -> RunCtx {
         RunCtx {
-            progress: Progress::new(),
+            progress: Progress::default(),
             cancel: Cancel::new(),
             throttle: Throttle::new(0, 0),
             threads: 4,
