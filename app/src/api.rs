@@ -17,15 +17,28 @@ fn key_file() -> std::path::PathBuf {
     data_dir().join("api.key")
 }
 
-/// The key every API call must carry (stops web pages in a browser from calling the API).
-pub fn read_key() -> Option<String> {
-    std::fs::read_to_string(key_file()).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+/// The key every API call must carry. The engine runs as SYSTEM or an administrator, so only
+/// administrators can read it (see `system::protect_data_folder`).
+pub fn read_key() -> Res<Option<String>> {
+    match std::fs::read_to_string(key_file()) {
+        Ok(s) => Ok(Some(s.trim().to_string()).filter(|s| !s.is_empty())),
+        Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => {
+            bail!("Flash Backup needs administrator rights. Open Terminal or Command Prompt as administrator and try again.")
+        }
+        Err(_) => Ok(None),
+    }
 }
 
-fn make_key() -> String {
+/// A new key in a new file, so it never keeps an older file's owner or permissions.
+fn make_key() -> std::io::Result<String> {
+    use std::io::Write;
     let k = hex::encode(rand::random::<[u8; 24]>());
-    let _ = std::fs::write(key_file(), &k);
-    k
+    match std::fs::remove_file(key_file()) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    std::fs::OpenOptions::new().write(true).create_new(true).open(key_file())?.write_all(k.as_bytes())?;
+    Ok(k)
 }
 
 fn respond_json(req: tiny_http::Request, code: u16, v: &Value) {
@@ -46,7 +59,17 @@ pub fn serve(engine: Arc<Engine>) -> bool {
             return false;
         }
     };
-    let key = make_key();
+    if let Err(e) = crate::system::protect_data_folder() {
+        crate::log::error(&format!("The local API wasn't started, because its folder couldn't be protected: {e}"));
+        return false;
+    }
+    let key = match make_key() {
+        Ok(k) => k,
+        Err(e) => {
+            crate::log::error(&format!("The local API wasn't started, because its key couldn't be saved: {e}"));
+            return false;
+        }
+    };
     for i in 0..6 {
         let (server, engine, key) = (server.clone(), engine.clone(), key.clone());
         std::thread::Builder::new()
@@ -104,7 +127,7 @@ impl Client {
         let key = {
             let mut k = self.key.lock().unwrap();
             if k.is_none() {
-                *k = read_key();
+                *k = read_key()?;
             }
             k.clone()
         };

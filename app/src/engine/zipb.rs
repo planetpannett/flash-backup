@@ -806,7 +806,9 @@ fn run_core(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx, staging: O
             None => zip.start_file(crate::util::MANIFEST_ENTRY, meta_opts)?,
         }
         zip.write_all(&serde_json::to_vec_pretty(&manifest)?)?;
-        zip.set_comment(archive::make_comment(&record.backup_type, &refs));
+        // Clean-up reads this to see which older zips are still needed, so it has to be saved.
+        zip.set_comment(archive::make_comment(&record.backup_type, &refs))
+            .map_err(|e| Error::msg(format!("This backup builds on too many older ones ({e}). Run a full backup to start again.")))?;
         let mut inner = zip.finish()?;
         inner.flush()?;
         drop(inner);

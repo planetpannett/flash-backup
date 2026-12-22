@@ -139,13 +139,13 @@ None of this uses GParted's code. It's written for Windows from scratch, so Flas
 
 ## Install
 
-**FlashBackup-Setup-1.1.0.exe** is a normal Windows installer:
+**FlashBackup-Setup-1.1.1.exe** is a normal Windows installer:
 
 - Welcome, Location, Options, Install and Finish steps.
 - Options: background service, start in the tray at sign-in, Start menu and desktop shortcuts.
 - It finds **any earlier Flash Backup** (the 2.x versions included, even though their numbers are higher, from this setup, the earlier Inno setup or Install.cmd) or **Vaultline**, closes everything, stops the service, removes the old program files and installs 1.0 in their place. Your tasks, history and backups are kept; Vaultline's are moved across.
 - It adds an uninstaller to *Settings → Apps*.
-- `FlashBackup-Setup-1.1.0.exe --silent` updates without the wizard, keeping your choices.
+- `FlashBackup-Setup-1.1.1.exe --silent` updates without the wizard, keeping your choices.
 
 ### Making the installer
 
@@ -161,6 +161,8 @@ FlashBackup list                       list tasks and when they next run
 FlashBackup status                     what's running now
 FlashBackup cancel                     stop what's running
 ```
+
+Open Terminal or Command Prompt as administrator for these: tasks can only be controlled with administrator rights.
 
 ### The background service (optional)
 

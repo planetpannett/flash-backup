@@ -442,7 +442,7 @@ pub fn run(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx) -> Res<()> 
                 });
             }
         }
-        zip.set_comment(super::archive::make_comment("Full", &[]));
+        zip.set_comment(super::archive::make_comment("Full", &[]))?;
         zip.finish()?.flush()?;
         Ok(())
     })();

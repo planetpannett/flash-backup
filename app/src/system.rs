@@ -221,3 +221,98 @@ pub fn listen_for_show(on_show: impl Fn() + Send + 'static) {
 
 #[cfg(not(windows))]
 pub fn listen_for_show(_: impl Fn() + Send + 'static) {}
+
+// ------------------------------------------------------------------ who can get at the data folder
+
+/// Only SYSTEM and administrators, for the folder and everything in it. The folder holds the key
+/// to an engine that runs as SYSTEM, the tasks' before/after commands and downloaded updates.
+const ADMINS_ONLY: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
+
+/// Keeps other users and programs without administrator rights out of the data folder. Done at
+/// every start, so folders made by earlier versions are covered too. A portable copy's data is
+/// left alone (it may be on a USB stick used on several PCs).
+pub fn protect_data_folder() -> Res<()> {
+    // Without administrator rights the app would only shut itself out.
+    if is_portable() || !win::is_elevated() {
+        return Ok(());
+    }
+    protect_folder(data_dir())?;
+    // Anything already waiting in these could have been put there by someone else.
+    for sub in ["updates", "staging"] {
+        let d = data_dir().join(sub);
+        if d.exists() {
+            protect_folder(&d)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+pub fn protect_folder(dir: &std::path::Path) -> Res<()> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::Foundation::LocalFree;
+    use windows_sys::Win32::Security::Authorization::{
+        ConvertStringSecurityDescriptorToSecurityDescriptorW, SetNamedSecurityInfoW, SE_FILE_OBJECT,
+    };
+    use windows_sys::Win32::Security::{
+        GetSecurityDescriptorDacl, ACL, DACL_SECURITY_INFORMATION, PROTECTED_DACL_SECURITY_INFORMATION,
+    };
+    let sddl: Vec<u16> = ADMINS_ONLY.encode_utf16().chain([0]).collect();
+    let path: Vec<u16> = dir.as_os_str().encode_wide().chain([0]).collect();
+    unsafe {
+        let mut sd = std::ptr::null_mut();
+        if ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.as_ptr(), 1, &mut sd, std::ptr::null_mut()) == 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let (mut present, mut defaulted) = (0, 0);
+        let mut acl: *mut ACL = std::ptr::null_mut();
+        let got = GetSecurityDescriptorDacl(sd, &mut present, &mut acl, &mut defaulted);
+        let code = if got == 0 || present == 0 || acl.is_null() {
+            87 // ERROR_INVALID_PARAMETER; an empty list here would mean "everyone"
+        } else {
+            SetNamedSecurityInfoW(
+                path.as_ptr(),
+                SE_FILE_OBJECT,
+                DACL_SECURITY_INFORMATION | PROTECTED_DACL_SECURITY_INFORMATION,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                acl,
+                std::ptr::null(),
+            )
+        };
+        LocalFree(sd as _);
+        if code != 0 {
+            return Err(std::io::Error::from_raw_os_error(code as i32).into());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(not(windows))]
+pub fn protect_folder(_: &std::path::Path) -> Res<()> {
+    Ok(())
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_administrators_get_into_a_protected_folder() {
+        let d = std::env::temp_dir().join(format!("flashbackup-acl-{}", new_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("old.txt"), "x").unwrap();
+        let icacls = win::system_exe("icacls.exe");
+        let run = |args: &[&str]| win::run_ok(&icacls, args, Duration::from_secs(30)).unwrap();
+        let ds = d.to_string_lossy().to_string();
+        run(&[&ds, "/grant", "*S-1-5-32-545:(OI)(CI)M"]);
+        protect_folder(&d).unwrap();
+        std::fs::write(d.join("new.txt"), "x").unwrap();
+        for p in [ds.clone(), format!("{ds}\\old.txt"), format!("{ds}\\new.txt")] {
+            let text = run(&[&p]);
+            assert_eq!(text.matches(":(").count(), 2, "{text}");
+            assert!(text.contains("SYSTEM:") && text.contains("Administrators:") && !text.contains("Users:"), "{text}");
+        }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+}

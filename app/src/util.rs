@@ -287,14 +287,117 @@ pub fn load_json<T: serde::de::DeserializeOwned>(path: &Path) -> Option<T> {
     }
 }
 
+fn write_swap(path: &Path, bytes: &[u8]) -> Res<()> {
+    use std::io::Write;
+    let tmp = path.with_extension("tmp");
+    let mut f = std::fs::File::create(&tmp)?;
+    f.write_all(bytes)?;
+    f.sync_all()?;
+    drop(f);
+    std::fs::rename(&tmp, path)?;
+    Ok(())
+}
+
 pub fn save_json<T: serde::Serialize>(path: &Path, value: &T) -> Res<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    let tmp = path.with_extension("tmp");
-    std::fs::write(&tmp, serde_json::to_vec_pretty(value)?)?;
-    std::fs::rename(&tmp, path)?;
-    Ok(())
+    write_swap(path, &serde_json::to_vec_pretty(value)?)
+}
+
+fn backup_of(path: &Path) -> PathBuf {
+    path.with_extension("backup.json")
+}
+
+/// A JSON file whose contents mustn't be lost (tasks, history, settings). It's only ever saved
+/// over after it was read: a file that's there but can't be opened (locked by another program,
+/// no access) is never taken for an empty one.
+pub struct KeptFile {
+    path: PathBuf,
+    /// Also keep a second copy of the last good save.
+    second_copy: bool,
+    /// Why the file couldn't be read; nothing is saved while this is set.
+    blocked: std::sync::Mutex<Option<String>>,
+}
+
+impl KeptFile {
+    /// Opens the file and returns what's in it (the default when there's no file yet).
+    pub fn open<T: serde::de::DeserializeOwned + Default>(path: PathBuf, second_copy: bool) -> (KeptFile, T) {
+        let f = KeptFile { path, second_copy, blocked: std::sync::Mutex::new(None) };
+        let v = match f.read() {
+            Ok(v) => v,
+            Err(e) => {
+                crate::log::error(&e.message);
+                *f.blocked.lock().unwrap() = Some(e.message);
+                T::default()
+            }
+        };
+        (f, v)
+    }
+
+    fn read<T: serde::de::DeserializeOwned + Default>(&self) -> Res<T> {
+        let mut last = String::new();
+        for attempt in 0..15 {
+            if attempt > 0 {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
+            match std::fs::read(&self.path) {
+                Ok(b) => {
+                    let text = String::from_utf8_lossy(&b);
+                    return match serde_json::from_str(text.trim_start_matches('\u{feff}')) {
+                        Ok(v) => Ok(v),
+                        Err(e) => {
+                            crate::log::warn(&format!("{} is damaged ({e}); a copy of it was kept.", self.path.display()));
+                            let bad = self.path.with_extension(format!("bad-{}", Local::now().format("%Y%m%d%H%M%S")));
+                            std::fs::copy(&self.path, bad)?;
+                            Ok(self.read_second().unwrap_or_default())
+                        }
+                    };
+                }
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(self.read_second().unwrap_or_default()),
+                Err(e) => {
+                    let denied = e.kind() == std::io::ErrorKind::PermissionDenied;
+                    last = io_message(&e);
+                    if denied && attempt >= 3 {
+                        break; // no access, rather than briefly locked
+                    }
+                }
+            }
+        }
+        bail!("{} couldn't be opened ({last}). It was left as it is, and nothing will be saved over it.", self.path.display())
+    }
+
+    fn read_second<T: serde::de::DeserializeOwned>(&self) -> Option<T> {
+        if !self.second_copy {
+            return None;
+        }
+        let v = std::fs::read(backup_of(&self.path)).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
+        crate::log::warn(&format!("Using the second copy of {}.", self.path.display()));
+        Some(v)
+    }
+
+    /// If the file couldn't be read before, tries again: Some(contents) when it can be now.
+    /// An error means it still can't, so nothing may be saved.
+    pub fn retry<T: serde::de::DeserializeOwned + Default>(&self) -> Res<Option<T>> {
+        let mut blocked = self.blocked.lock().unwrap();
+        if blocked.is_none() {
+            return Ok(None);
+        }
+        let v = self.read()?;
+        *blocked = None;
+        Ok(Some(v))
+    }
+
+    pub fn save<T: serde::Serialize>(&self, value: &T) -> Res<()> {
+        if let Some(why) = self.blocked.lock().unwrap().as_ref() {
+            return Err(Error::msg(why.clone()));
+        }
+        save_json(&self.path, value)?;
+        if self.second_copy {
+            let _ = write_swap(&backup_of(&self.path), &serde_json::to_vec_pretty(value)?);
+        }
+        Ok(())
+    }
 }
 
 // ------------------------------------------------------------------ paths

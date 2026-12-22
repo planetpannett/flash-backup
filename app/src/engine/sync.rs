@@ -50,6 +50,29 @@ pub fn differs(x: &Stamp, y: &Stamp) -> bool {
 struct Tree {
     files: HashMap<String, (String, Stamp)>, // lowercase rel → (rel as found, stamp)
     dirs: HashMap<String, String>,
+    /// Lowercase paths that are there but couldn't be listed or read, or were skipped (a folder
+    /// Windows won't open, an online-only file, a link). Not seeing something at or below one of
+    /// these never means it was deleted.
+    unseen: HashSet<String>,
+}
+
+impl Tree {
+    /// True when `key` could be there without the scan having seen it.
+    fn unsure_about(&self, key: &str) -> bool {
+        if self.unseen.is_empty() {
+            return false;
+        }
+        let mut k = key;
+        loop {
+            if self.unseen.contains(k) {
+                return true;
+            }
+            match k.rfind('\\') {
+                Some(i) => k = &k[..i],
+                None => return false,
+            }
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Default)]
@@ -93,29 +116,57 @@ fn scan(root: &str, ex: &Exclusions, warnings: Option<&Warnings>, ctx: Option<&R
         let dir = if rel.is_empty() { with_slash(root) } else { format!("{}\\{}", root.trim_end_matches('\\'), rel) };
         let rd = match std::fs::read_dir(crate::win::long_path(&dir)) {
             Ok(r) => r,
+            // Without the top folder nothing can be compared: stop, or everything on the other
+            // side would look deleted.
+            Err(e) if rel.is_empty() => bail!("Couldn't read the folder '{dir}': {}. Nothing was changed.", io_message(&e)),
             Err(e) => {
                 if let Some(w) = warnings {
-                    w.add(&format!("Couldn't read folder '{dir}': {}", io_message(&e)));
+                    w.add(&format!("Couldn't read folder '{dir}': {}. Its copies on the other side were left alone.", io_message(&e)));
                 }
+                tree.unseen.insert(rel.to_lowercase());
                 continue;
             }
         };
-        for e in rd.flatten() {
+        for e in rd {
+            let e = match e {
+                Ok(e) => e,
+                Err(e) => {
+                    // The listing broke off part-way: what's missing from it may still be there.
+                    if rel.is_empty() {
+                        bail!("Couldn't read all of the folder '{dir}': {}. Nothing was changed.", io_message(&e));
+                    }
+                    if let Some(w) = warnings {
+                        w.add(&format!("Couldn't read all of the folder '{dir}': {}", io_message(&e)));
+                    }
+                    tree.unseen.insert(rel.to_lowercase());
+                    break;
+                }
+            };
             let name = e.file_name().to_string_lossy().to_string();
             let child = if rel.is_empty() { name.clone() } else { format!("{rel}\\{name}") };
             if ex.is_excluded(&name, &child) {
                 continue;
             }
-            let Ok(ft) = e.file_type() else { continue };
+            let Ok(ft) = e.file_type() else {
+                tree.unseen.insert(child.to_lowercase());
+                continue;
+            };
             if ft.is_symlink() {
+                tree.unseen.insert(child.to_lowercase());
                 continue;
             }
             if ft.is_dir() {
                 tree.dirs.insert(child.to_lowercase(), child.clone());
                 stack.push(child);
-            } else if let Ok(meta) = e.metadata() {
-                if !crate::win::is_cloud_only(crate::win::attributes(&meta)) {
-                    tree.files.insert(child.to_lowercase(), (child, stamp_of(&meta)));
+            } else {
+                match e.metadata() {
+                    Ok(meta) if !crate::win::is_cloud_only(crate::win::attributes(&meta)) => {
+                        tree.files.insert(child.to_lowercase(), (child, stamp_of(&meta)));
+                    }
+                    // Online-only, or there but unreadable: it hasn't been deleted.
+                    _ => {
+                        tree.unseen.insert(child.to_lowercase());
+                    }
                 }
             }
         }
@@ -279,6 +330,18 @@ pub fn run(job: &BackupJob, record: &mut BackupRecord, ctx: &RunCtx) -> Res<()> 
             }
         }
         st.dirs = now_a.dirs.keys().filter(|d| now_b.dirs.contains_key(*d)).cloned().collect();
+        // Keep what was known about places that couldn't be read this time.
+        if let Some(old) = &state {
+            let unsure = |k: &str| now_a.unsure_about(k) || now_b.unsure_about(k);
+            for (k, s) in &old.files {
+                let k = k.to_lowercase();
+                if unsure(&k) {
+                    st.files.entry(k).or_insert(*s);
+                }
+            }
+            let have: HashSet<String> = st.dirs.iter().cloned().collect();
+            st.dirs.extend(old.dirs.iter().map(|d| d.to_lowercase()).filter(|d| unsure(d) && !have.contains(d)));
+        }
         save_json(&state_file(&job.id), &st)?;
     }
 
@@ -313,7 +376,7 @@ fn plan_one_way(left: &Tree, right: &Tree, mirror: bool) -> Vec<(String, Op)> {
     }
     if mirror {
         for k in right.files.keys() {
-            if !left.files.contains_key(k) {
+            if !left.files.contains_key(k) && !left.unsure_about(k) {
                 plan.push((k.clone(), Op::DeleteB));
             }
         }
@@ -331,6 +394,10 @@ fn plan_two_way(left: &Tree, right: &Tree, state: Option<&SyncState>) -> Vec<(St
         let a = left.files.get(k).map(|f| f.1);
         let b = right.files.get(k).map(|f| f.1);
         let s = known.get(k).copied();
+        // One side couldn't be read here: neither delete nor copy over it.
+        if (a.is_none() && left.unsure_about(k)) || (b.is_none() && right.unsure_about(k)) {
+            continue;
+        }
         match (a, b) {
             (Some(sa), Some(sb)) => {
                 if !differs(&sa, &sb) {
@@ -361,7 +428,7 @@ fn plan_dirs(left: &Tree, right: &Tree, state: Option<&SyncState>, mirror: bool)
     let known: HashSet<String> = state.map(|s| s.dirs.iter().map(|d| d.to_lowercase()).collect()).unwrap_or_default();
     let (mut for_b, mut for_a, mut del_a, mut del_b) = (vec![], vec![], vec![], vec![]);
     for (k, d) in &left.dirs {
-        if right.dirs.contains_key(k) {
+        if right.dirs.contains_key(k) || (state.is_some() && right.unsure_about(k)) {
             continue;
         }
         if state.is_some() && known.contains(k) {
@@ -371,7 +438,7 @@ fn plan_dirs(left: &Tree, right: &Tree, state: Option<&SyncState>, mirror: bool)
         }
     }
     for (k, d) in &right.dirs {
-        if left.dirs.contains_key(k) {
+        if left.dirs.contains_key(k) || left.unsure_about(k) {
             continue;
         }
         if state.is_some() {
@@ -529,8 +596,7 @@ fn flush(items: &[String], source: &str, target: &str, ex: &Exclusions, deletes:
         let (src, dst) = (join(source, rel), join(target, rel));
         let src_l = crate::win::long_path(&src);
         let r: std::io::Result<()> = (|| {
-            let meta = std::fs::metadata(&src_l);
-            match meta {
+            match std::fs::metadata(&src_l) {
                 Ok(m) if m.is_file() => {
                     if crate::win::is_cloud_only(crate::win::attributes(&m)) {
                         return Ok(());
@@ -547,7 +613,13 @@ fn flush(items: &[String], source: &str, target: &str, ex: &Exclusions, deletes:
                     s.last_error = None;
                 }
                 Ok(m) if m.is_dir() => copy_tree(source, target, &src, ex, state)?,
-                _ if deletes => {
+                Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e), // locked, no access…: not gone
+                Err(_) if deletes => {
+                    // Really gone, or has the whole folder (a network or USB drive) dropped off?
+                    std::fs::read_dir(crate::win::long_path(source))?;
+                    if std::fs::symlink_metadata(&src_l).is_ok() {
+                        return Ok(()); // a link whose target is missing
+                    }
                     let dl = crate::win::long_path(&dst);
                     if let Ok(dm) = std::fs::metadata(&dl) {
                         if dm.is_dir() {
@@ -608,4 +680,88 @@ fn copy_tree(source: &str, target: &str, dir: &str, ex: &Exclusions, state: &Mut
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn stamp(m: i64) -> Stamp {
+        Stamp { size: 10, modified: m }
+    }
+
+    fn tree(files: &[&str], unseen: &[&str]) -> Tree {
+        let mut t = Tree::default();
+        for f in files {
+            t.files.insert(f.to_lowercase(), (f.to_string(), stamp(1000)));
+        }
+        t.unseen = unseen.iter().map(|u| u.to_lowercase()).collect();
+        t
+    }
+
+    fn state(files: &[&str]) -> SyncState {
+        SyncState { files: files.iter().map(|f| (f.to_lowercase(), stamp(1000))).collect(), dirs: vec![] }
+    }
+
+    #[test]
+    fn mirror_only_deletes_what_is_really_gone() {
+        // "Photos" couldn't be opened, "cloud.txt" is online-only, "old.txt" was deleted.
+        let left = tree(&["keep.txt"], &["Photos", "Docs\\cloud.txt"]);
+        let right = tree(&["keep.txt", "old.txt", "Photos\\a.jpg", "Photos\\2024\\b.jpg", "Docs\\cloud.txt", "Photos2\\c.jpg"], &[]);
+        let mut dels: Vec<String> = plan_one_way(&left, &right, true).into_iter().filter(|p| p.1 == Op::DeleteB).map(|p| p.0).collect();
+        dels.sort();
+        assert_eq!(dels, vec!["old.txt", "photos2\\c.jpg"]);
+    }
+
+    #[test]
+    fn two_way_leaves_unreadable_places_alone() {
+        let all = ["Photos\\a.jpg", "gone.txt"];
+        let st = state(&all);
+        let plan = plan_two_way(&tree(&[], &["Photos"]), &tree(&all, &[]), Some(&st));
+        assert!(plan.len() == 1 && plan[0].0 == "gone.txt" && plan[0].1 == Op::DeleteB);
+        let plan = plan_two_way(&tree(&all, &[]), &tree(&[], &["Photos"]), Some(&st));
+        assert!(plan.len() == 1 && plan[0].0 == "gone.txt" && plan[0].1 == Op::DeleteA);
+        // Not copied over an online-only file either
+        assert!(plan_two_way(&tree(&[], &["photos"]), &tree(&["Photos\\a.jpg"], &[]), None).is_empty());
+    }
+
+    #[test]
+    fn folders_that_cannot_be_read_are_not_removed() {
+        let mut left = tree(&[], &["photos"]);
+        left.dirs.insert("photos".into(), "Photos".into());
+        let mut right = tree(&[], &[]);
+        for d in ["Photos", "Photos\\2024", "Old"] {
+            right.dirs.insert(d.to_lowercase(), d.into());
+        }
+        assert_eq!(plan_dirs(&left, &right, None, true).3, vec!["Old".to_string()]);
+    }
+
+    #[test]
+    fn a_missing_top_folder_stops_the_sync() {
+        let gone = std::env::temp_dir().join("flashbackup-not-here-at-all");
+        assert!(scan(&gone.to_string_lossy(), &Exclusions::new([].iter(), true), None, None).is_err());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn real_time_keeps_the_copy_when_the_source_drops_off() {
+        let d = std::env::temp_dir().join(format!("flashbackup-rt-{}", new_id()));
+        let (src, dst) = (d.join("src"), d.join("dst"));
+        std::fs::create_dir_all(&src).unwrap();
+        std::fs::create_dir_all(&dst).unwrap();
+        std::fs::write(dst.join("a.txt"), "copy").unwrap();
+        let st = Mutex::new(RealTimeState::default());
+        let ex = Exclusions::new([].iter(), true);
+        let (s, t) = (src.to_string_lossy().to_string(), dst.to_string_lossy().to_string());
+        let items = vec!["a.txt".to_string()];
+        // The whole source folder is unreachable: keep the copy and try again later.
+        std::fs::rename(&src, d.join("away")).unwrap();
+        assert_eq!(flush(&items, &s, &t, &ex, true, &st), items);
+        assert!(dst.join("a.txt").exists());
+        // It's back, and the file really isn't in it: now the copy goes.
+        std::fs::rename(d.join("away"), &src).unwrap();
+        assert!(flush(&items, &s, &t, &ex, true, &st).is_empty());
+        assert!(!dst.join("a.txt").exists());
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

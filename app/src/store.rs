@@ -6,17 +6,20 @@ use std::sync::Mutex;
 use chrono::{DateTime, Local};
 
 use crate::model::*;
-use crate::util::{data_dir, load_json, new_id, save_json, Error, Res};
+use crate::util::{data_dir, new_id, Error, KeptFile, Res};
 
 pub struct JobStore {
-    file: PathBuf,
+    file: KeptFile,
     jobs: Mutex<Vec<BackupJob>>,
 }
 
 impl JobStore {
     pub fn new() -> Self {
-        let file = data_dir().join("jobs.json");
-        let jobs = load_json::<Vec<BackupJob>>(&file).unwrap_or_default();
+        Self::at(data_dir().join("jobs.json"))
+    }
+
+    fn at(path: PathBuf) -> Self {
+        let (file, jobs) = KeptFile::open::<Vec<BackupJob>>(path, true);
         JobStore { file, jobs: Mutex::new(jobs) }
     }
 
@@ -38,6 +41,9 @@ impl JobStore {
 
     pub fn save(&self, mut job: BackupJob) -> Res<BackupJob> {
         let mut jobs = self.jobs.lock().unwrap();
+        if let Some(read) = self.file.retry()? {
+            *jobs = read;
+        }
         job.modified_at = Local::now();
         job.imap_password = None;
         job.zip_password = None;
@@ -52,28 +58,30 @@ impl JobStore {
             job.created_at = Local::now();
             jobs.push(job.clone());
         }
-        save_json(&self.file, &*jobs)?;
+        self.file.save(&*jobs)?;
         Ok(job)
     }
 
     pub fn delete(&self, id: &str) -> Res<()> {
         let mut jobs = self.jobs.lock().unwrap();
+        if let Some(read) = self.file.retry()? {
+            *jobs = read;
+        }
         jobs.retain(|j| j.id != id);
-        save_json(&self.file, &*jobs)
+        self.file.save(&*jobs)
     }
 }
 
 const MAX_RECORDS: usize = 3000;
 
 pub struct HistoryStore {
-    file: PathBuf,
+    file: KeptFile,
     items: Mutex<Vec<BackupRecord>>, // newest first
 }
 
 impl HistoryStore {
     pub fn new() -> Self {
-        let file = data_dir().join("history.json");
-        let mut items = load_json::<Vec<BackupRecord>>(&file).unwrap_or_default();
+        let (file, mut items) = KeptFile::open::<Vec<BackupRecord>>(data_dir().join("history.json"), false);
         // Anything still "Running" was interrupted by a crash, shutdown or power loss.
         let mut changed = false;
         for r in items.iter_mut().filter(|r| r.status == RunStatus::Running) {
@@ -92,7 +100,7 @@ impl HistoryStore {
     }
 
     fn persist(&self, items: &[BackupRecord]) {
-        if let Err(e) = save_json(&self.file, &items) {
+        if let Err(e) = self.file.save(&items) {
             crate::log::warn(&format!("Couldn't save the history: {e}"));
         }
     }
@@ -111,6 +119,11 @@ impl HistoryStore {
 
     pub fn add(&self, record: &BackupRecord) {
         let mut items = self.items.lock().unwrap();
+        // It couldn't be read when Flash Backup started: once it can be, put the older entries back.
+        if let Ok(Some(mut old)) = self.file.retry::<Vec<BackupRecord>>() {
+            old.retain(|o| !items.iter().any(|i| i.id == o.id));
+            items.append(&mut old);
+        }
         items.insert(0, record.clone());
         items.truncate(MAX_RECORDS);
         self.persist(&items);
@@ -225,14 +238,13 @@ impl HistoryStore {
 
 /// A single settings object saved as JSON.
 pub struct SettingsStore<T> {
-    file: PathBuf,
+    file: KeptFile,
     value: Mutex<T>,
 }
 
 impl<T: Clone + Default + serde::Serialize + serde::de::DeserializeOwned> SettingsStore<T> {
     pub fn new(name: &str) -> Self {
-        let file = data_dir().join(name);
-        let value = load_json(&file).unwrap_or_default();
+        let (file, value) = KeptFile::open(data_dir().join(name), true);
         SettingsStore { file, value: Mutex::new(value) }
     }
 
@@ -242,7 +254,12 @@ impl<T: Clone + Default + serde::Serialize + serde::de::DeserializeOwned> Settin
 
     pub fn set(&self, v: T) -> Res<()> {
         let mut cur = self.value.lock().unwrap();
-        save_json(&self.file, &v)?;
+        if let Some(read) = self.file.retry::<T>()? {
+            // What's being saved was based on the defaults, not on the real settings.
+            *cur = read;
+            return Err(Error::msg("The saved settings can be read again now. Check them and make your change once more."));
+        }
+        self.file.save(&v)?;
         *cur = v;
         Ok(())
     }
@@ -254,4 +271,53 @@ impl<T: Clone + Default + serde::Serialize + serde::de::DeserializeOwned> Settin
 pub struct EngineState {
     /// Task ids stopped part-way that should carry on at the next start.
     pub resume: Vec<String>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn folder() -> PathBuf {
+        let d = std::env::temp_dir().join(format!("flashbackup-store-{}", new_id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    fn job(name: &str) -> BackupJob {
+        BackupJob { name: name.into(), ..Default::default() }
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_locked_task_file_is_never_overwritten() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let d = folder();
+        let file = d.join("jobs.json");
+        JobStore::at(file.clone()).save(job("Photos")).unwrap();
+        let before = std::fs::read(&file).unwrap();
+        // Another program has it open and lets nobody else in.
+        let lock = std::fs::OpenOptions::new().read(true).share_mode(0).open(&file).unwrap();
+        let s = JobStore::at(file.clone());
+        assert!(s.all().is_empty());
+        assert!(s.save(job("New")).is_err());
+        drop(lock);
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        // Once it can be read, the old tasks are back and saving works.
+        s.save(job("New")).unwrap();
+        let names: Vec<String> = JobStore::at(file).all().into_iter().map(|j| j.name).collect();
+        assert_eq!(names, vec!["Photos", "New"]);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn a_damaged_or_missing_task_file_comes_back_from_the_second_copy() {
+        let d = folder();
+        let file = d.join("jobs.json");
+        JobStore::at(file.clone()).save(job("Photos")).unwrap();
+        std::fs::write(&file, "[{\"na").unwrap();
+        assert_eq!(JobStore::at(file.clone()).all().len(), 1);
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(JobStore::at(file).all().len(), 1);
+        let _ = std::fs::remove_dir_all(&d);
+    }
 }

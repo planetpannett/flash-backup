@@ -93,6 +93,9 @@ impl Engine {
     /// Creates the engine and starts its worker and scheduler threads.
     pub fn start(mode: &str) -> Arc<Engine> {
         crate::log::init();
+        if let Err(e) = crate::system::protect_data_folder() {
+            crate::log::error(&format!("The data folder couldn't be limited to administrators: {e}"));
+        }
         let engine = Arc::new_cyclic(|weak: &Weak<Engine>| {
             let w = weak.clone();
             let full_sync: Arc<dyn Fn(String) + Send + Sync> = Arc::new(move |id: String| {

@@ -136,6 +136,11 @@ pub fn check(state: &Arc<Mutex<UpdateState>>, download: bool) -> Res<()> {
     }
 }
 
+/// True only when GitHub lists a SHA-256 for the file and it's this one.
+fn matches_checksum(got: &str, digest: Option<&str>) -> bool {
+    digest.and_then(|d| d.strip_prefix("sha256:")).is_some_and(|d| d.len() == 64 && d.eq_ignore_ascii_case(got))
+}
+
 fn download_file(url: &str, target: &std::path::Path, digest: Option<&str>) -> Res<()> {
     let resp = agent().get(url).call().map_err(|e| Error::msg(format!("Download failed: {e}")))?;
     let mut reader = resp.into_reader();
@@ -154,11 +159,9 @@ fn download_file(url: &str, target: &std::path::Path, digest: Option<&str>) -> R
     out.flush()?;
     drop(out);
     let got = hex::encode(hasher.finalize());
-    if let Some(d) = digest.and_then(|d| d.strip_prefix("sha256:")) {
-        if !d.eq_ignore_ascii_case(&got) {
-            try_delete(&part);
-            bail!("The downloaded update didn't match its checksum, so it was thrown away.");
-        }
+    if !matches_checksum(&got, digest) {
+        try_delete(&part);
+        bail!("The downloaded update didn't match its checksum, so it was thrown away.");
     }
     std::fs::rename(&part, target)?;
     Ok(())
@@ -175,4 +178,18 @@ pub fn install(state: &Arc<Mutex<UpdateState>>) -> Res<()> {
     state.lock().unwrap().installing = true;
     crate::log::info(&format!("Installing update from {file}"));
     crate::win::spawn_detached(&file, &["--silent", "--relaunch"])
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_checksum;
+
+    #[test]
+    fn a_download_needs_the_right_checksum() {
+        let h = "ab".repeat(32);
+        assert!(matches_checksum(&h, Some(&format!("sha256:{}", h.to_uppercase()))));
+        assert!(!matches_checksum(&h, Some(&format!("sha256:{}", "cd".repeat(32)))));
+        assert!(!matches_checksum(&h, None));
+        assert!(!matches_checksum("", Some("sha256:")));
+    }
 }
